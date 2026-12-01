@@ -78,3 +78,4 @@ jobs:
       - run: node tools/test_native_ui.js
       - run: node tools/test_vocal_worklet.js
       - run: node tools/test_autoeq.js
+      - run: node tools/test_standalone_backend.js
