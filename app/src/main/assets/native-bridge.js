@@ -55,7 +55,7 @@
     spectrum: function () { try { return typeof B.spectrum === 'function' ? JSON.parse(B.spectrum()) : []; } catch (e) { return []; } },
     /** Persistent library (bridge v5): folder grants + picked files survive app restarts; scanning happens in Kotlin. */
     persistent: typeof B.pickFolder === 'function',
-    onLibrary: function (n) { if (n >= -1 && typeof window.importNativeLibrary === 'function') window.importNativeLibrary(H.library()); },   // page may override; n = track count (-1 failed, -2 folder removed)
+    onLibrary: function (n) { if (n >= -2 && typeof window.importNativeLibrary === 'function') window.importNativeLibrary(H.library()); },   // refresh for track counts, scan failure (-1), and folder removal (-2)
     pickFolder: function () { if (typeof B.pickFolder === 'function') B.pickFolder(); },     // system folder picker -> scan -> onLibrary
     rescan: function () { if (typeof B.rescanLibrary === 'function') B.rescanLibrary(); },
     folders: function () { try { return JSON.parse(B.libraryFolders()); } catch (e) { return []; } },

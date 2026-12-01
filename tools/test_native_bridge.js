@@ -11,15 +11,15 @@ const calls = [];
 const main = makeEl();
 const ctx = { console, setInterval: () => 1, clearInterval() {},
   HTMLMediaElement: { prototype: { play() { this.paused = false; this.fire('play'); return Promise.resolve(); } } },
-  HanacBridge: { version: () => 1, nowPlaying: (t, a, p) => calls.push([t, a, p]), dacInfo: () => '{"found":false}', status: () => '{}',
+  HanacBridge: { version: () => 5, libraryJson: () => '[]', nowPlaying: (t, a, p) => calls.push([t, a, p]), dacInfo: () => '{"found":false}', status: () => '{}',
                  playPicked: (n, s) => n === 'a.flac' && s === 5, setCrossfade: ms => calls.push(['xf', ms]), pause() {}, resume() {}, seek() {}, stopNative() {}, endSession() {} },
   hxAudio: { audioEl: main }, state: { songs: [{ title: 'T1', artist: 'A1' }, { title: 'T2', artist: 'A2' }], activeTrackIndex: 0 },
-  nextTrack: () => calls.push('next') };
+  nextTrack: () => calls.push('next'), importNativeLibrary: tracks => calls.push(['library-refresh', tracks]) };
 ctx.window = ctx; vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(path.join(__dirname, '../app/src/main/assets/native-bridge.js'), 'utf8'), ctx);
 
 const H = ctx.HanacNative;
-ok(H && H.available && H.version === 1, 'HanacNative exposed');
+ok(H && H.available && H.version === 5, 'HanacNative exposes the current Kotlin bridge version');
 ctx.HTMLMediaElement.prototype.play.call(main);            // page starts playing
 ok(calls.length === 1 && calls[0][0] === 'T1' && calls[0][2] === true, 'play -> nowPlaying(T1, playing)');
 main.pause();
@@ -37,4 +37,8 @@ H._cmd('next'); ok(calls[calls.length - 1] === 'next', '_cmd(next) calls page ne
 let ended = 0; H.onEnded = () => ended++; H._cmd('ended'); ok(ended === 1, '_cmd(ended) -> onEnded');
 ok(H.playFile({ name: 'a.flac', size: 5 }) === true && H.playFile({ name: 'b', size: 1 }) === false, 'playFile maps to playPicked');
 ok(H.setCrossfade(99999) === true && calls[calls.length - 1][1] === 12000 && H.setCrossfade(-5) && calls[calls.length - 1][1] === 0, 'setCrossfade clamps to 0..12000 ms');
+H.onLibrary(-2);
+ok(calls[calls.length - 1][0] === 'library-refresh' && Array.isArray(calls[calls.length - 1][1]), 'folder removal (-2) refreshes the native library');
+H.onLibrary(-1);
+ok(calls[calls.length - 1][0] === 'library-refresh', 'scan failure (-1) also refreshes the current native library snapshot');
 process.exit(fails ? 1 : 0);
