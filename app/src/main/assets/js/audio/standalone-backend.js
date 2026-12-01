@@ -98,8 +98,16 @@
           this.lastError = 'ไม่รู้จักโหมด ' + mode;
           return false;
         },
-        applyDspState() { return true; },
-        applyStemMixer() { return true; },
+        // This fallback worker runs a synthetic test signal; it is NOT in the live PCM path.
+        // Never report DSP or stem processing as applied until a real audio processor is connected.
+        applyDspState() {
+          this.lastError = 'DSP ไม่ได้เชื่อมกับ PCM ใน Standalone Worker';
+          return false;
+        },
+        applyStemMixer() {
+          this.lastError = 'Stem mixer ไม่ได้เชื่อมกับ PCM ใน Standalone Worker';
+          return false;
+        },
         requestNativeCapture() {
           try {
             if (window.flutter_inappwebview && window.flutter_inappwebview.callHandler) { window.flutter_inappwebview.callHandler('hanacxBridge', { cmd: 'REQUEST_CAPTURE' }); return true; }

@@ -64,7 +64,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private val micPerm = registerForActivityResult(ActivityResultContracts.RequestPermission()) { /* page retries */ }
     private val notifPerm = registerForActivityResult(ActivityResultContracts.RequestPermission()) { /* service works without it; only the notification is hidden */ }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -135,12 +134,10 @@ class MainActivity : AppCompatActivity() {
                 return try { chooser.launch(openDocumentIntent(params)); true } catch (e: Exception) { fileCb = null; false }
             }
 
+            // HANAC-X does not capture microphone input. Playback capture, when implemented,
+            // must use Android MediaProjection consent and AudioPlaybackCapture instead.
             override fun onPermissionRequest(request: PermissionRequest) {
-                runOnUiThread {
-                    if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO)
-                        == PackageManager.PERMISSION_GRANTED) request.grant(request.resources)
-                    else { micPerm.launch(Manifest.permission.RECORD_AUDIO); request.deny() }
-                }
+                request.deny()
             }
         }
 
