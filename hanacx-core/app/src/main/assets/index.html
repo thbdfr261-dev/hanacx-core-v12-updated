@@ -1,0 +1,725 @@
+<!DOCTYPE html>
+<html lang="th" class="dark" data-theme="oled">
+<head>
+<script>try{var __t=JSON.parse(localStorage.getItem('hx.v3')||'{}').theme;if(__t){var __r=document.documentElement;__r.setAttribute('data-theme',__t);if(__t==='rams'||__t==='eink')__r.classList.remove('dark');}}catch(e){}</script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta http-equiv="Content-Security-Policy" content="script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; object-src 'none'; base-uri 'self'">
+    <title>AURA OS // HANAC-X SOUND LAB</title>
+    <meta name="theme-color" content="#000000">
+    <link rel="icon" type="image/png" href="icon-192.png">
+    <link rel="apple-touch-icon" href="apple-touch-icon.png">
+    <link rel="manifest" href="manifest.webmanifest">
+
+    <!-- Tailwind CSS -->
+    <!-- offline only: vendor/ is filled by tools/fetch_vendor.py (Gradle runs it and fails the build if a file is missing). There is deliberately NO CDN fallback: remote script would run next to the HanacBridge. -->
+    <script src="vendor/tailwind-3.4.17.js"></script>
+    <script src="js/tailwind-config.js"></script>
+
+    <!-- Google Fonts: IBM Plex Sans Thai, Inter & IBM Plex Mono -->
+    <link rel="stylesheet" href="vendor/fonts.css">
+
+    <!-- Lucide Icons -->
+    <script src="vendor/lucide-0.454.0.min.js"></script>
+
+    <link rel="stylesheet" href="css/themes.css">
+<link rel="stylesheet" href="css/surface-typography.css">
+<link rel="stylesheet" href="css/oled-scroll-drawer.css">
+<link rel="stylesheet" href="css/layering-safe-area.css">
+<link rel="stylesheet" href="css/mobile-fit.css">
+<link rel="stylesheet" href="css/adaptive-layout.css">
+<link rel="stylesheet" href="css/now-playing-v2-transparency.css">
+<link rel="stylesheet" href="css/now-playing-premium.css">
+<link rel="stylesheet" href="css/patches/r102-clear-bg.css">
+
+<link rel="stylesheet" href="css/patches/r103-wallpaper-stable.css">
+    <link rel="stylesheet" href="css/patches/native-webonly.css">
+</head>
+<body data-tab="library" class="min-h-screen flex flex-col justify-between relative select-none">
+
+    <!-- ========================================================================
+ CUSTOM WALLPAPER / BACKGROUND IMAGE LAYER
+ ======================================================================== -->
+    <div id="wallpaper-layer" class="fixed z-0 pointer-events-none hidden overflow-hidden">
+        <img id="wallpaper-img" src="" alt="Custom Wallpaper" decoding="async" draggable="false">
+        <div id="wallpaper-tint" class="absolute inset-0 bg-black" style="opacity: 0.45;"></div>
+    </div>
+
+    <!-- Dot-Matrix Grid Layer -->
+    <div id="dotgrid-layer" class="fixed inset-0 z-0 pointer-events-none opacity-0 transition-opacity duration-200 dot-matrix-bg"></div>
+
+    <!-- Drag-and-Drop Audio File Overlay -->
+    <div id="drop-overlay" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/80 backdrop-blur-md p-6 pointer-events-none">
+        <div class="aura-card-active p-8 text-center max-w-sm border-2 border-dashed" style="border-color: var(--accent);">
+            <i data-lucide="file-audio" class="w-10 h-10 mx-auto mb-3" style="color: var(--accent);"></i>
+            <h3 class="text-sm font-semibold mb-1">วางไฟล์เสียงเพื่อโหลดเข้า HANAC-X DSP</h3>
+            <p class="micro-label" style="color: var(--text-secondary);">รองรับ FLAC, WAV, MP3, OGG, M4A</p>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+ TOP FLOATING HEADER BAR
+ ======================================================================== -->
+    <header class="sticky top-0 z-40 px-4 py-3 aura-card" style="border-radius: 0; border-top: none; border-left: none; border-right: none;">
+        <div id="header-container" class="max-w-2xl mx-auto flex items-center justify-between gap-2 transition-all duration-300">
+            <!-- Brand Avatar & System Status -->
+            <div class="flex items-center gap-2.5 min-w-0">
+                <button onclick="triggerUploadHeaderAvatar()" class="w-9 h-9 aura-subsurface aura-ctrl flex items-center justify-center overflow-hidden shrink-0 relative group" title="คลิกเพื่อเปลี่ยนรูปไอคอนแบรนด์">
+                    <img id="header-avatar-img" src="" alt="Brand" class="w-full h-full object-cover hidden">
+                    <span id="header-avatar-fallback" class="tnum text-xs font-bold tracking-tighter">HX</span>
+                </button>
+                <div class="truncate">
+                    <div class="flex items-center gap-1.5">
+                        <h1 class="text-xs font-semibold tracking-wider uppercase truncate">AURA OS <span class="opacity-45">//</span> HANAC-X</h1>
+                        <span id="header-engine-pill" class="tnum micro-label px-1.5 py-0.5 aura-ctrl aura-accent-soft font-semibold hidden sm:inline-block">STANDBY</span>
+                    </div>
+                    <p id="header-status-line" class="tnum micro-label truncate" style="color: var(--text-secondary);">LIBRARY // STANDBY</p>
+                </div>
+            </div>
+
+            <!-- Quick Hardware Controls: Audio Generator, Radio Trigger, DSP Bypass, Clock -->
+            <div class="flex items-center gap-1.5 shrink-0">
+                <button onclick="quickToggleReferenceAudio()" id="header-audio-btn" class="px-2.5 py-1.5 aura-subsurface aura-ctrl tnum micro-label font-semibold flex items-center gap-1.5 transition-all" title="เปิด/ปิด เสียงทดสอบสตูดิโอทันที">
+                    <i data-lucide="volume-2" class="w-3.5 h-3.5"></i>
+                    <span id="header-audio-label" class="hidden sm:inline">AUDIO OFF</span>
+                </button>
+
+                <button onclick="switchTab('radio')" class="p-1.5 aura-subsurface aura-ctrl transition-all" title="เปิดหน้าวิทยุออนไลน์ทั่วโลก (Radio)">
+                    <i data-lucide="radio" class="w-3.5 h-3.5"></i>
+                </button>
+
+                <button onclick="toggleMasterDspBypass()" id="header-bypass-btn" class="px-2.5 py-1.5 aura-accent-pill aura-ctrl tnum micro-label font-semibold transition-all" title="True Relay DSP Bypass [B]">
+                    DSP ON
+                </button>
+
+                <span id="sys-clock" class="tnum text-xs pl-1 hidden md:inline" style="color: var(--text-secondary);">00:00</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- ========================================================================
+ MAIN DYNAMIC VIEWPORT (`#app-viewport`)
+ ======================================================================== -->
+    <main id="app-viewport" class="relative z-10 flex-1 max-w-2xl w-full mx-auto px-4 py-5 mb-48 transition-all duration-300">
+        <!-- Injected dynamically -->
+    </main>
+
+    <!-- ========================================================================
+ FLOATING WINDOW: DRAGGABLE PIP RADIO + CUSTOM STREAM URL (`#radio-floating-window`)
+ ======================================================================== -->
+    <div id="radio-floating-window" class="fixed z-50 hidden" style="top: 84px; left: 50%; transform: translateX(-50%); width: min(92vw, 440px);">
+        <div class="aura-card-active shadow-2xl overflow-hidden border" style="border-color: var(--border-strong);">
+            <!-- Draggable Title Bar -->
+            <div id="radio-drag-handle" class="px-4 py-3 aura-subsurface border-b flex items-center justify-between cursor-move" style="border-radius: 0; border-color: var(--border-hairline); touch-action: none;">
+                <div class="flex items-center gap-2 min-w-0">
+                    <span id="radio-live-dot" class="w-2 h-2 rounded-full" style="background-color: var(--accent);"></span>
+                    <span class="tnum micro-label font-semibold truncate">RADIO PIP // HANAC-X STREAM BRIDGE</span>
+                </div>
+                <div class="flex items-center gap-1 shrink-0">
+                    <button onclick="minimizeRadioWindow()" class="w-7 h-7 aura-ctrl aura-card flex items-center justify-center hover:opacity-100 opacity-80" title="ย่อเป็นไอคอนวงกลมลอยมุมจอ">
+                        <i data-lucide="minimize-2" class="w-3.5 h-3.5"></i>
+                    </button>
+                    <button onclick="closeRadioWindow()" class="w-7 h-7 aura-ctrl aura-card flex items-center justify-center hover:opacity-100 opacity-80" title="ปิดหน้าต่างวิทยุ">
+                        <i data-lucide="x" class="w-3.5 h-3.5"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Floating Window Body -->
+            <div class="p-4 flex flex-col gap-3.5">
+                <div class="flex items-start justify-between gap-2">
+                    <div>
+                        <span id="radio-status-badge" class="tnum micro-label px-2 py-0.5 aura-ctrl aura-accent-soft font-semibold inline-block mb-1">
+                            DIRECT STREAM TO DSP READY
+                        </span>
+                        <h3 class="text-sm font-semibold">Live Radio &amp; Direct Stream Bridge</h3>
+                        <p class="text-xs mt-0.5 leading-relaxed" style="color: var(--text-secondary);">
+                            วางลิงก์ <strong>Direct Stream URL</strong> (.mp3 / .aac / .m3u8) เพื่อดึงเสียงเข้าท่อประมวลผล <strong>HANAC-X Float32 PEQ</strong> ได้ทันที
+                        </p>
+                    </div>
+                </div>
+
+                <!-- Direct Stream URL Input Box -->
+                <div class="p-3 aura-subsurface flex flex-col gap-2">
+                    <label class="tnum micro-label uppercase tracking-wider" style="color: var(--text-muted);">CUSTOM DIRECT STREAM URL (.MP3 / .AAC / .M3U8)</label>
+                    <div class="flex items-center gap-1.5">
+                        <input type="url" id="radio-stream-url" placeholder="https://stream.example.com/live.mp3" class="flex-1 px-3 py-2 aura-card tnum text-xs outline-none">
+                        <button onclick="connectCustomRadioStream()" class="px-3.5 py-2 aura-ctrl aura-accent-pill tnum text-xs font-semibold shrink-0">
+                            Stream
+                        </button>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        <span class="tnum micro-label" style="color: var(--text-muted);">Quick Test:</span>
+                        <button onclick="loadPresetStreamUrl('https://ice1.somafm.com/groovesalad-128-mp3', 'SomaFM Groove Salad (128k MP3)')" class="px-2 py-0.5 aura-ctrl aura-card tnum micro-label">SomaFM Groove</button>
+                        <button onclick="loadPresetStreamUrl('https://ice1.somafm.com/dronezone-128-mp3', 'SomaFM Drone Zone (128k MP3)')" class="px-2 py-0.5 aura-ctrl aura-card tnum micro-label">Drone Zone</button>
+                        <button onclick="loadPresetStreamUrl('https://stream.radioparadise.com/aac-128', 'Radio Paradise (128k AAC)')" class="px-2 py-0.5 aura-ctrl aura-card tnum micro-label">Radio Paradise</button>
+                    </div>
+                </div>
+
+                <!-- Signal Path Preview -->
+                <div class="p-3 aura-subsurface flex flex-col gap-1.5">
+                    <span class="tnum micro-label uppercase tracking-wider" style="color: var(--text-muted);">LIVE STREAM SIGNAL HOOK</span>
+                    <div class="flex items-center justify-between gap-1.5 tnum micro-label text-center">
+                        <div class="flex-1 py-1.5 px-1 aura-card">
+                            <span class="block font-semibold">HTTP Stream</span>
+                            <span id="radio-node-in" class="micro-label" style="color: var(--text-muted);">Standby</span>
+                        </div>
+                        <i data-lucide="arrow-right" class="w-3.5 h-3.5 shrink-0 opacity-50"></i>
+                        <div class="flex-1 py-1.5 px-1 aura-card">
+                            <span class="block font-semibold">Float32 PEQ</span>
+                            <span class="micro-label" style="color: var(--text-muted);">12-Biquad</span>
+                        </div>
+                        <i data-lucide="arrow-right" class="w-3.5 h-3.5 shrink-0 opacity-50"></i>
+                        <div class="flex-1 py-1.5 px-1 aura-accent-soft">
+                            <span class="block font-semibold">Limiter Out</span>
+                            <span class="micro-label">Active</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="flex items-center justify-between gap-2">
+                    <button onclick="minimizeRadioWindow()" class="flex-1 py-2 aura-ctrl aura-subsurface tnum text-xs font-semibold">
+                        ย่อเป็นไอคอนวงกลม (PiP Orb)
+                    </button>
+                    <button onclick="closeRadioWindow()" class="px-4 py-2 aura-ctrl aura-subsurface tnum text-xs font-medium">
+                        ปิด
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Minimized Circular Floating PiP Orb (Draggable & Tap-to-Restore) -->
+    <button id="radio-minimized-pill" class="fixed bottom-44 right-4 z-50 hidden w-14 h-14 rounded-full aura-card-active shadow-2xl flex-col items-center justify-center border cursor-move" style="border-color: var(--accent); touch-action: none;" title="ลากย้ายตำแหน่ง หรือแตะเพื่อขยายหน้าต่างวิทยุ">
+        <span class="w-2 h-2 rounded-full animate-ping absolute top-2.5 right-2.5" style="background-color: var(--accent);"></span>
+        <i data-lucide="radio" class="w-5 h-5" style="color: var(--accent);"></i>
+        <span class="tnum text-[9px] font-bold mt-0.5">PIP</span>
+    </button>
+
+    <!-- ========================================================================
+ DOCKED MINI AUDIO PLAYER (`#mini-player` — Tap to Expand Full-Screen Drawer)
+ ======================================================================== -->
+    <div id="mini-player" class="fixed bottom-24 left-4 right-4 max-w-2xl mx-auto z-40 hidden transition-all duration-300">
+        <div class="aura-card-active p-3 flex flex-col gap-2 shadow-2xl">
+            <div class="flex items-center justify-between gap-3">
+                <!-- Cover Art Thumbnail -->
+                <div class="flex items-center gap-3 min-w-0 flex-1">
+                    <div class="w-11 h-11 aura-subsurface flex items-center justify-center overflow-hidden shrink-0 relative" aria-label="รูปปกเพลง">
+                        <img id="mini-cover-img" src="" alt="Cover" class="w-full h-full object-cover hidden">
+                        <i id="mini-cover-icon" data-lucide="disc" class="w-5 h-5 animate-spin" style="animation-duration: 9s;"></i>
+                    </div>
+
+                    <div class="truncate cursor-pointer flex-1" onclick="openNowPlayingDrawer()" title="แตะเพื่อขยายหน้าจอเล่นเต็มจอ (Now Playing)">
+                        <div class="flex items-center gap-1.5">
+                            <h4 id="mini-title" class="text-xs font-semibold truncate">HANAC-X Reference Vocal &amp; Sub</h4>
+                            <i data-lucide="chevron-up" class="w-3.5 h-3.5 shrink-0 opacity-65"></i>
+                        </div>
+                        <p id="mini-subtitle" class="tnum micro-label truncate" style="color: var(--text-secondary);">HANAC-X DSP // 48kHz Float32</p>
+                    </div>
+                </div>
+
+                <!-- Transport & Expand Controls -->
+                <div class="flex items-center gap-1.5 shrink-0">
+                    <button onclick="prevTrack()" class="p-1.5 opacity-75 hover:opacity-100" title="ก่อนหน้า"><i data-lucide="skip-back" class="w-4 h-4"></i></button>
+                    <button onclick="togglePlayPause()" id="mini-play-btn" class="w-9 h-9 aura-ctrl aura-accent-pill flex items-center justify-center shadow-md" title="เล่น / หยุด [Space]">
+                        <i data-lucide="play" class="w-4 h-4 fill-current ml-0.5"></i>
+                    </button>
+                    <button onclick="nextTrack()" class="p-1.5 opacity-75 hover:opacity-100" title="ถัดไป"><i data-lucide="skip-forward" class="w-4 h-4"></i></button>
+                </div>
+            </div>
+
+            <!-- Interactive Progress Scrubber -->
+            <div class="flex items-center gap-2.5 px-0.5">
+                <span id="mini-time-cur" class="tnum micro-label w-10 text-right" style="color: var(--text-muted);">0:00</span>
+                <div id="mini-progress-track" onclick="scrubProgress(event)" class="flex-1 h-1.5 rounded-full overflow-hidden cursor-pointer relative" style="background: var(--border-strong);">
+                    <div id="mini-progress-fill" class="h-full rounded-full transition-all duration-100" style="width: 0%; background: var(--accent);"></div>
+                </div>
+                <span id="mini-time-dur" class="tnum micro-label w-10" style="color: var(--text-muted);">3:42</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+ EXPANDABLE FULL-SCREEN NOW PLAYING DRAWER (`#now-playing-drawer`)
+ ======================================================================== -->
+    <!-- Now Playing backdrop: adjustable transparency + blurred cover ambience (separate layer so it never scrolls) -->
+    <div id="np-backdrop" class="fixed inset-0 hidden" aria-hidden="true"><div id="np-ambient"></div></div>
+    <div id="now-playing-drawer" class="fixed inset-0 z-50 hidden flex-col justify-between p-5 sm:p-8 overflow-y-auto" data-playing="false">
+        <div class="relative max-w-lg w-full mx-auto flex flex-col justify-between min-h-full gap-5">
+            <!-- Top bar: collapse (left) · what is playing (center) · 3-dot menu (right) -->
+            <div class="np-topbar relative flex items-center justify-between gap-3">
+                <button type="button" onclick="closeNowPlayingDrawer()" class="np-iconbtn np-glassbtn aura-card" title="ย่อหน้าต่างลง" aria-label="ย่อหน้าต่างลง">
+                    <i data-lucide="chevron-down" class="w-5 h-5"></i>
+                </button>
+                <div class="np-topline" aria-hidden="true"><span id="np-source-label" hidden></span></div>
+                <button id="np-tools-trigger" type="button" onclick="toggleNowPlayingToolsMenu()" aria-haspopup="dialog" aria-expanded="false" aria-controls="np-tools-menu" title="เมนูเพิ่มเติม" aria-label="เมนูเพิ่มเติม" class="np-iconbtn np-glassbtn aura-card">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><circle cx="12" cy="4.5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19.5" r="2"/></svg>
+                </button>
+
+                <!-- 3-dot menu: add songs, lyrics, cover, transparency, sleep timer, sound -->
+                <div id="np-tools-menu" class="np-tools-menu hidden" role="dialog" aria-label="เมนูเพิ่มเติม">
+                    <div class="np-menu-scroll custom-scrollbar">
+                        <h3 class="np-menu-h">เพลง</h3>
+                        <button type="button" class="np-row" onclick="npMenuAction('songs')">
+                            <span class="np-row-ic"><i data-lucide="plus"></i></span>
+                            <span class="np-row-tx"><span class="np-row-t">เพิ่มเพลง</span><span class="np-row-s">เลือกไฟล์เพลง พร้อมไฟล์เนื้อเพลงได้</span></span>
+                        </button>
+                        <button type="button" class="np-row" onclick="npMenuAction('folder')">
+                            <span class="np-row-ic"><i data-lucide="folder-search"></i></span>
+                            <span class="np-row-tx"><span class="np-row-t">สแกนโฟลเดอร์เพลง</span><span class="np-row-s">ค้นทั้งโฟลเดอร์แล้วเลือกเพลงที่ต้องการ</span></span>
+                        </button>
+
+                        <h3 class="np-menu-h">เนื้อเพลง</h3>
+                        <button type="button" id="np-sw-lyrics" class="np-row" role="switch" aria-checked="true" onclick="npToggleLyrics()">
+                            <span class="np-row-ic"><i data-lucide="align-center"></i></span>
+                            <span class="np-row-tx"><span class="np-row-t">แสดงเนื้อเพลง</span></span>
+                            <span class="np-switch" aria-hidden="true"></span>
+                        </button>
+                        <button type="button" class="np-row" onclick="npMenuAction('lyrics-file')">
+                            <span class="np-row-ic"><i data-lucide="file-text"></i></span>
+                            <span class="np-row-tx"><span class="np-row-t">เลือกไฟล์เนื้อเพลง</span><span class="np-row-s">รองรับไฟล์ .lrc และ .txt</span></span>
+                        </button>
+                        <button type="button" class="np-row" onclick="npMenuAction('lyrics-online')">
+                            <span class="np-row-ic"><i data-lucide="search"></i></span>
+                            <span class="np-row-tx"><span class="np-row-t">ค้นหาเนื้อเพลงออนไลน์</span><span class="np-row-s">ค้นจาก LRCLIB ตามชื่อเพลงและศิลปิน</span></span>
+                        </button>
+
+                        <h3 class="np-menu-h">รูปปก</h3>
+                        <button type="button" class="np-row" onclick="npMenuAction('cover')">
+                            <span class="np-row-ic"><i data-lucide="image"></i></span>
+                            <span class="np-row-tx"><span class="np-row-t">เปลี่ยนรูปปกเพลงนี้</span><span class="np-row-s">เลือกรูปจากเครื่อง</span></span>
+                        </button>
+
+                        <h3 class="np-menu-h">ความโปร่งใส</h3>
+<div class="np-menu-block hx-tr">
+<div class="hx-tr-prev" aria-hidden="true">
+<div class="hx-tr-scene"></div><div class="hx-tr-art"></div><div class="hx-tr-page"></div>
+<div class="hx-tr-lyr"><i></i><i class="on"></i><i></i></div>
+<span class="hx-tr-tag">ตัวอย่างสด</span>
+</div>
+<p class="hx-tr-lead">ลากแถบแล้วดูผลทันทีในกรอบด้านบน ค่าทุกอย่างถูกจำไว้ในเครื่อง</p>
+
+<section class="hx-tr-sec">
+<header class="hx-tr-sh"><span class="hx-tr-ic"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg></span><span class="hx-tr-st"><b>กล่องเนื้อเพลง</b><small>กรอบกระจกที่ครอบเนื้อเพลง ยิ่งต่ำยิ่งเห็นภาพด้านหลัง ยิ่งสูงยิ่งอ่านง่าย</small></span></header>
+<div class="np-pillrow" role="group" aria-label="ความทึบกล่องเนื้อเพลง"><button type="button" class="np-pill" data-np-glass="8" aria-pressed="false" onclick="npSetGlass(8)"><span>ใสมาก</span><small>8%</small></button><button type="button" class="np-pill" data-np-glass="22" aria-pressed="true" onclick="npSetGlass(22)"><span>ใส</span><small>22%</small></button><button type="button" class="np-pill" data-np-glass="46" aria-pressed="false" onclick="npSetGlass(46)"><span>ฝ้า</span><small>46%</small></button></div><label class="np-field hx-tr-fld"><span class="np-field-head"><span>ปรับละเอียด</span><strong class="tnum hx-tr-chip" id="np-glass-val">22%</strong></span>
+<input id="np-glass-range" type="range" class="hx-slider w-full" min="6" max="70" step="1" value="22" oninput="npSetGlass(this.value)" aria-label="ความทึบกล่องเนื้อเพลง">
+<span class="hx-tr-sc"><span>มองทะลุ</span><span>อ่านง่าย</span></span></label>
+</section>
+
+<section class="hx-tr-sec hx-tr-nocover">
+<header class="hx-tr-sh"><span class="hx-tr-ic"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/></svg></span><span class="hx-tr-st"><b>พื้นหลังหน้านี้</b><small>ชั้นสีที่คลุมหน้า Now Playing ทั้งหน้า</small></span></header>
+<label class="np-field hx-tr-fld">
+<span class="np-field-head"><span>ความทึบพื้นหลังหน้านี้</span><strong class="tnum hx-tr-chip" data-look-val="np">100%</strong></span>
+<span class="hx-tr-d">ค่าต่ำ = เห็นออโรร่า/วอลเปเปอร์ผ่านมากขึ้น</span>
+<input type="range" class="hx-slider w-full" min="30" max="100" step="1" value="100" data-look-key="np" oninput="setUiLook('np', this.value)" aria-label="ความทึบพื้นหลังหน้านี้">
+<span class="hx-tr-sc"><span>เห็นแสงด้านหลัง</span><span>ทึบสนิท</span></span>
+</label><div class="hx-tr-row"><span class="hx-tr-st"><b>ซ่อนหน้าแอปด้านหลัง (เห็นแต่แสง)</b><small>ไม่ให้หน้าแอปโผล่ทะลุ เห็นแค่แสงและวอลเปเปอร์</small></span>
+<button type="button" class="np-pill hx-tr-sw" data-look-clear aria-pressed="true" aria-label="ซ่อนหน้าแอปด้านหลัง (เห็นแต่แสง)" onclick="toggleLookClear()">ON</button></div>
+</section>
+
+<section class="hx-tr-sec">
+<header class="hx-tr-sh"><span class="hx-tr-ic"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="9" cy="9" r="1.6"/><path d="M21 16l-5-5-9 9"/></svg></span><span class="hx-tr-st"><b>ภาพจากปกเพลง</b><small>เลือกวิธีใช้ปกเป็นฉากหลัง ใช้ได้ทีละแบบ</small></span></header>
+<div class="hx-tr-mode hx-tr-nocover"><div class="hx-tr-row"><span class="hx-tr-st"><b>ภาพเบลอจากปกเพลง</b><small>แสงฟุ้งนุ่มๆ จากปก ยังโปร่งใสได้</small></span>
+<button type="button" class="np-pill hx-tr-sw" data-look-ambient aria-pressed="false" aria-label="ภาพเบลอจากปกเพลง" onclick="toggleLookAmbient()">OFF</button></div><label class="np-field hx-tr-fld hx-tr-dep-amb">
+<span class="np-field-head"><span>ความเข้มภาพจากปก</span><strong class="tnum hx-tr-chip" data-look-val="ambient">45%</strong></span>
+<span class="hx-tr-d">ยิ่งสูง สีจากปกยิ่งชัด</span>
+<input type="range" class="hx-slider w-full" min="0" max="80" step="1" value="45" data-look-key="ambient" oninput="setUiLook('ambient', this.value)" aria-label="ความเข้มภาพจากปก">
+<span class="hx-tr-sc"><span>จาง</span><span>เข้ม</span></span>
+</label></div><div class="hx-tr-mode"><div class="hx-tr-row"><span class="hx-tr-st"><b>ใช้ปกเป็นพื้นหลัง (ไม่ใสทะลุ)</b><small>ปกเต็มจอบนพื้นทึบ แทนการใสทะลุ</small></span>
+<button type="button" class="np-pill hx-tr-sw" data-look-cover aria-pressed="false" aria-label="ใช้ปกเป็นพื้นหลัง (ไม่ใสทะลุ)" onclick="toggleLookCover()">OFF</button></div><label class="np-field hx-tr-fld hx-tr-dep-cov">
+<span class="np-field-head"><span>ความเข้มของรูปปก</span><strong class="tnum hx-tr-chip" data-look-val="cover">85%</strong></span>
+<span class="hx-tr-d">ความสว่างของปกที่เป็นพื้นหลัง</span>
+<input type="range" class="hx-slider w-full" min="20" max="100" step="1" value="85" data-look-key="cover" oninput="setUiLook('cover', this.value)" aria-label="ความเข้มของรูปปก">
+<span class="hx-tr-sc"><span>จาง</span><span>เข้ม</span></span>
+</label><label class="np-field hx-tr-fld hx-tr-dep-cov">
+<span class="np-field-head"><span>ความเบลอของรูปปก</span><strong class="tnum hx-tr-chip" data-look-val="coverBlur">14px</strong></span>
+<span class="hx-tr-d">0px = เห็นปกคมชัดที่สุด</span>
+<input type="range" class="hx-slider w-full" min="0" max="50" step="1" value="14" data-look-key="coverBlur" oninput="setUiLook('coverBlur', this.value)" aria-label="ความเบลอของรูปปก">
+<span class="hx-tr-sc"><span>ชัด (0)</span><span>เบลอมาก</span></span>
+</label></div><p class="hx-tr-note">เมื่อเปิด “ใช้ปกเป็นพื้นหลัง” ตัวเลือกพื้นหลังหน้านี้และภาพเบลอด้านบนจะไม่มีผล</p>
+</section>
+
+<button type="button" class="hx-tr-reset" onclick="hxTrReset()"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg><span>คืนค่าเริ่มต้นหน้านี้</span></button>
+</div>
+
+<h3 class="np-menu-h">อื่นๆ</h3>
+                        <button type="button" class="np-row" onclick="npMenuAction('sleep')">
+                            <span class="np-row-ic"><i data-lucide="moon"></i></span>
+                            <span class="np-row-tx"><span class="np-row-t">ตั้งเวลาปิดเพลง</span><span class="np-row-s">แตะเพื่อวนค่า ปิด / 15 / 30 / 60 นาที</span></span>
+                            <span id="np-sleep-label" class="np-row-val">Sleep: OFF</span>
+                        </button>
+                        <button type="button" class="np-row" onclick="npMenuAction('audio')">
+                            <span class="np-row-ic"><i data-lucide="sliders"></i></span>
+                            <span class="np-row-tx"><span class="np-row-t">เปิด Sound Lab</span></span>
+                        </button>
+                        <button type="button" class="np-row" onclick="npMenuAction('visuals')">
+                            <span class="np-row-ic"><i data-lucide="palette"></i></span>
+                            <span class="np-row-tx"><span class="np-row-t">ตั้งค่าการแสดงผลทั้งหมด</span></span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Album art + track info + glass lyrics box -->
+            <div class="flex flex-col items-center justify-center gap-4 flex-1 w-full text-center">
+                <div class="hx-np-cover np-art" aria-label="รูปปกอัลบั้ม">
+                    <img id="np-cover-img" src="" alt="Album Cover" class="w-full h-full object-cover hidden">
+                    <div id="np-cover-fallback" class="np-vinyl" aria-hidden="true">
+                        <span class="np-vinyl-label"><i data-lucide="music-2" class="w-6 h-6"></i></span>
+                    </div>
+                </div>
+                <div class="np-meta">
+                    <h2 id="np-title" class="np-title">HANAC-X Reference Vocal &amp; Sub</h2>
+                    <p id="np-subtitle" class="np-sub">Studio Calibration • Float32 // 48kHz</p>
+                </div>
+                <!-- Lyrics (sidecar .lrc/.txt, embedded tag, or online). Songs and lyric files are added from the 3-dot menu. -->
+                <div class="w-full max-w-sm np-lyrics-glass hidden" id="np-lyrics-card" data-off="0" aria-label="เนื้อเพลง">
+                    <div class="np-lyrics-head">
+                        <span class="np-lyrics-title">เนื้อเพลง</span>
+                        <span id="np-lyrics-source" class="np-lyrics-src">—</span>
+                    </div>
+                    <div id="np-lyrics-body" class="np-lyrics-body custom-scrollbar" aria-live="off"></div>
+                </div>
+            </div>
+
+            <!-- Seek + transport -->
+            <div class="flex flex-col gap-3 pb-2">
+                <div class="flex flex-col gap-0.5">
+                    <div id="np-progress-track" class="np-track" role="slider" tabindex="0" aria-label="ตำแหน่งเพลง" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" onpointerdown="npScrubStart(event)" onkeydown="npScrubKey(event)">
+                        <div id="np-progress-fill" class="np-track-fill"></div>
+                    </div>
+                    <div class="np-times">
+                        <span id="np-time-cur">0:00</span>
+                        <span id="np-time-dur">3:42</span>
+                    </div>
+                </div>
+
+                <div class="flex items-center justify-center gap-4 sm:gap-6">
+                    <button id="np-shuffle-btn" onclick="toggleShuffle()" aria-label="สุ่มเพลง" aria-pressed="false" title="สุ่มเพลง" class="np-glassbtn w-12 h-12 aura-ctrl aura-card flex items-center justify-center">
+                        <i data-lucide="shuffle" class="w-5 h-5"></i>
+                    </button>
+                    <button onclick="prevTrack()" aria-label="ก่อนหน้า" class="np-glassbtn w-12 h-12 aura-ctrl aura-card flex items-center justify-center">
+                        <i data-lucide="skip-back" class="w-5 h-5"></i>
+                    </button>
+                    <button onclick="togglePlayPause()" id="np-play-btn" aria-label="เล่น / หยุดชั่วคราว" class="np-play rounded-full aura-accent-pill flex items-center justify-center">
+                        <i data-lucide="play" class="w-7 h-7 fill-current ml-0.5"></i>
+                    </button>
+                    <button onclick="nextTrack()" aria-label="ถัดไป" class="np-glassbtn w-12 h-12 aura-ctrl aura-card flex items-center justify-center">
+                        <i data-lucide="skip-forward" class="w-5 h-5"></i>
+                    </button>
+                    <span class="w-12 h-12" aria-hidden="true"></span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+ ONE-HANDED SWIPE-DOWN MOBILE BOTTOM SHEET (`#hx-bottom-sheet`)
+ ======================================================================== -->
+    <div id="hx-bottom-sheet-backdrop" onclick="closeBottomSheet()" class="fixed inset-0 z-50 hidden bg-black/60"></div>
+    <div id="hx-bottom-sheet" class="fixed bottom-0 left-0 right-0 z-50 hidden max-w-2xl mx-auto aura-card-active shadow-2xl border-t px-5 pt-3 pb-7" style="border-radius: 20px 20px 0 0; border-color: var(--border-strong); touch-action: none;">
+        <!-- Swipe-Down Handle Bar -->
+        <div id="hx-sheet-handle" class="w-full py-2 flex flex-col items-center justify-center cursor-grab">
+            <div class="w-12 h-1.5 rounded-full" style="background: var(--border-strong);"></div>
+            <span class="tnum micro-label mt-1.5" style="color: var(--text-muted);">ปัดลงเพื่อปิด • FINE-TUNE SHEET</span>
+        </div>
+
+        <div id="hx-bottom-sheet-body" class="flex flex-col gap-3.5 max-h-[70vh] overflow-y-auto custom-scrollbar pt-1">
+            <!-- Populated dynamically when opened -->
+        </div>
+    </div>
+
+    <nav id="main-nav" aria-label="เมนูหลัก" class="fixed bottom-4 left-4 right-4 max-w-md mx-auto">
+        <div class="aura-card-active p-1.5 grid grid-cols-4 gap-1 shadow-2xl">
+            <button onclick="switchTab('home')" id="nav-home" class="flex flex-col items-center justify-center py-2 aura-ctrl transition-all aura-accent-pill font-medium micro-label">
+                <i data-lucide="house" class="w-4 h-4 mb-1"></i>
+                <span>หน้าหลัก</span>
+            </button>
+            <button onclick="exploreOpen()" id="nav-explore" class="flex flex-col items-center justify-center py-2 aura-ctrl transition-all opacity-75 hover:opacity-100 font-medium micro-label">
+                <i data-lucide="layout-grid" class="w-4 h-4 mb-1"></i>
+                <span>สำรวจ</span>
+            </button>
+            <button onclick="switchTab('dsp')" id="nav-dsp" class="flex flex-col items-center justify-center py-2 aura-ctrl transition-all opacity-75 hover:opacity-100 font-medium micro-label">
+                <i data-lucide="sliders" class="w-4 h-4 mb-1"></i>
+                <span>ปรับแต่งเสียง</span>
+            </button>
+            <button onclick="switchTab('settings')" id="nav-settings" class="flex flex-col items-center justify-center py-2 aura-ctrl transition-all opacity-75 hover:opacity-100 font-medium micro-label">
+                <i data-lucide="settings" class="w-4 h-4 mb-1"></i>
+                <span>ตั้งค่า</span>
+            </button>
+        </div>
+    </nav>
+
+    <!-- ========================================================================
+ HIDDEN FILE INPUTS FOR REAL AUDIO & CUSTOM IMAGE UPLOADS
+ ======================================================================== -->
+    <input type="file" id="input-lead-track" accept="audio/*,.flac,.wav,.mp3,.ogg,.m4a" class="hidden" onchange="loadLeadBackingTrack('lead', this.files); this.value='';">
+ <input type="file" id="input-backing-track" accept="audio/*,.flac,.wav,.mp3,.ogg,.m4a" class="hidden" onchange="loadLeadBackingTrack('backing', this.files); this.value='';">
+ <input type="file" id="input-audio-files" accept="audio/*,.flac,.wav,.mp3,.ogg,.m4a,.lrc,.txt" multiple class="hidden" onchange="handleAudioFileUpload(this.files)">
+ <input type="file" id="input-music-folder" webkitdirectory directory multiple class="hidden" onchange="handleFolderInput(this.files)">
+ <input type="file" id="input-song-pick" accept="audio/*,.flac,.wav,.mp3,.ogg,.m4a,.lrc,.txt" multiple class="hidden" onchange="handleSongPick(this.files)">
+ <input type="file" id="input-lyrics-file" accept=".lrc,.txt,text/plain" class="hidden" onchange="handleLyricsFileInput(this.files)">
+ <input type="file" id="input-wallpaper-img" accept="image/*" class="hidden" onchange="handleWallpaperUpload(this.files)">
+ <input type="file" id="input-cover-img" accept="image/*" class="hidden" onchange="handleCoverArtUpload(this.files)">
+ <input type="file" id="input-avatar-img" accept="image/*" class="hidden" onchange="handleHeaderAvatarUpload(this.files)">
+
+ <!-- ========================================================================
+ AUTOEQ / JSON PRESET MODAL (`#preset-json-modal`)
+ ======================================================================== -->
+ <div id="preset-json-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/75 backdrop-blur-md">
+ <div class="aura-card-active w-full max-w-lg p-5 flex flex-col gap-3.5 shadow-2xl">
+ <div class="flex items-center justify-between">
+ <div>
+ <span class="tnum micro-label uppercase tracking-wider" style="color: var(--text-muted);">HANAC-X // AUTOEQ &amp; JSON EXCHANGE</span>
+ <h3 class="text-sm font-semibold">AutoEQ / JSON Configuration</h3>
+ </div>
+ <button onclick="closePresetJsonModal" class="w-8 h-8 aura-ctrl aura-subsurface flex items-center justify-center" title="ปิด [Esc]"><i data-lucide="x" class="w-4 h-4"></i></button>
+ </div>
+
+ <!-- 1-Click AutoEQ Target Templates -->
+ <div class="flex flex-wrap items-center gap-1.5">
+ <span class="tnum micro-label" style="color: var(--text-secondary);">Templates:</span>
+ <button onclick="loadAutoEqTemplate('harman')" class="px-2.5 py-1 aura-ctrl aura-subsurface tnum micro-label font-semibold">Harman IE 2019</button>
+ <button onclick="loadAutoEqTemplate('ief')" class="px-2.5 py-1 aura-ctrl aura-subsurface tnum micro-label font-semibold">IEF Neutral</button>
+ <button onclick="exportEqualizerApoTxt" class="px-2.5 py-1 aura-ctrl aura-subsurface tnum micro-label font-semibold">Export APO .txt</button>
+ </div>
+
+ <textarea id="preset-json-textarea" rows="9" class="w-full p-3.5 aura-subsurface tnum text-xs outline-none resize-y" spellcheck="false" placeholder="วางโค้ด JSON หรือไฟล์ AutoEQ (Filter 1: ON PK Fc ... Gain ... dB) ที่นี่..."></textarea>
+
+ <div class="flex flex-wrap items-center justify-between gap-2">
+ <button onclick="importPresetJsonFromModal" class="px-4 py-2 aura-ctrl aura-accent-pill tnum text-xs font-semibold">Apply JSON</button>
+ <button onclick="copyPresetJsonFromModal" class="px-4 py-2 aura-ctrl aura-subsurface tnum text-xs font-semibold">Copy Text</button>
+ </div>
+ </div>
+ </div>
+
+ <!-- ========================================================================
+ SAVE CUSTOM PRESET INLINE MODAL (NO NATIVE PROMPT/ALERT)
+ ======================================================================== -->
+ <div id="save-preset-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/75 backdrop-blur-md">
+ <div class="aura-card-active w-full max-w-sm p-5 flex flex-col gap-3.5 shadow-2xl">
+ <div class="flex items-center justify-between">
+ <h3 class="text-sm font-semibold">บันทึกพรีเซ็ตเสียงของคุณ</h3>
+ <button onclick="closeSavePresetModal" class="w-8 h-8 aura-ctrl aura-subsurface flex items-center justify-center"><i data-lucide="x" class="w-4 h-4"></i></button>
+ </div>
+ <input type="text" id="save-preset-name-input" maxlength="24" placeholder="ตั้งชื่อพรีเซ็ต (สูงสุด 24 ตัวอักษร)..." class="w-full px-3.5 py-2.5 aura-subsurface text-xs outline-none">
+ <div class="flex justify-end gap-2">
+ <button onclick="closeSavePresetModal" class="px-3.5 py-2 aura-ctrl aura-subsurface text-xs">ยกเลิก</button>
+ <button onclick="confirmSavePresetModal" class="px-4 py-2 aura-ctrl aura-accent-pill text-xs font-semibold">บันทึกพรีเซ็ต</button>
+ </div>
+ </div>
+ </div>
+
+ <div id="scan-folder-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/75 backdrop-blur-md" role="dialog" aria-modal="true" aria-label="สแกนโฟลเดอร์เพลง">
+ <div class="aura-card-active w-full max-w-md p-5 flex flex-col gap-3 shadow-2xl" style="max-height: 92vh; max-height: 92dvh;">
+ <div class="flex items-center justify-between">
+ <h3 class="text-sm font-semibold">สแกนโฟลเดอร์เพลง</h3>
+ <button onclick="closeScanModal" aria-label="ปิด" class="w-8 h-8 aura-ctrl aura-subsurface flex items-center justify-center"><i data-lucide="x" class="w-4 h-4"></i></button>
+ </div>
+ <div id="scan-modal-body" class="flex flex-col gap-3 min-h-0"></div>
+ <div id="scan-modal-actions" class="flex flex-wrap justify-end gap-2"></div>
+ </div>
+ </div>
+
+ <!-- Global Toast Notification Stack -->
+ <div id="toast-stack" class="fixed top-16 left-4 right-4 sm:left-auto sm:w-80 flex flex-col gap-2 pointer-events-none" role="status" aria-live="polite"></div>
+
+ <!-- ========================================================================
+ CORE JAVASCRIPT ENGINE: HANAC-X PR #116 DSP + AURA OS SHELL
+ ======================================================================== -->
+ <script src="js/core/connection-status-presets.js"></script>
+<script src="js/core/app-state.js"></script>
+<script src="js/core/hxaudio-engine.js"></script>
+<script src="js/core/themes-custom-images.js"></script>
+<script src="js/core/navigation-radio-window.js"></script>
+<script src="js/core/playback-import.js"></script>
+<script src="js/core/tab-library.js"></script>
+<script src="js/core/tab-sound-lab-dsp-mutators.js"></script>
+<script src="js/core/tab-settings.js"></script>
+<script src="js/core/spectrum-neural-loop.js"></script>
+
+    <!-- ========================================================================
+ HANAC-X PR #116 COMPLETE UNIFIED UPGRADE ENGINE (PARTS 1 TO 5)
+ - Part 1: HANACX_BRIDGE (Demo/WASM/Oboe), Loudness-Matched A/B, Fault/Re-arm
+ - Part 2: True 12-Band Parametric EQ (PEQ), Auto-Preamp Clipping Guard + GR Bar, IndexedDB
+ - Part 3: 4-Stem Live Mixer Strip (Mute/Solo/Meters) & Neural Observer + 50ms Heartbeat Lock
+ - Part 4: Mobile Scroll-Lock, Swipe-Down Bottom Sheet & 15s OLED Burn-in Idle Dimming
+ - Part 5: Draggable PiP Radio + Direct Stream URL & Expandable Full-Screen Now Playing Drawer
+ ======================================================================== -->
+    <script src="js/core/engine-sound-lab-bridge.js"></script>
+
+    <!-- ======================================================================
+ GLOBAL RADIO TUNER & DIRECT STREAM DSP MODULE (PR #116 UNIFIED)
+ ====================================================================== -->
+    <script src="js/features/radio-directory.js"></script>
+    <script src="js/audio/standalone-backend.js"></script>
+    <script type="module">
+      // Companion source lives in the HANAC-X repository at browser-audio/src.
+      // If this standalone file is opened without the repository package, the
+      // existing Web Audio Demo remains available and no false backend state is shown.
+      try {
+        const { AuraUiBackend } = await import('./browser-audio/src/aura-ui-backend.js');
+        window.AURA_BACKEND = new AuraUiBackend({
+          onStatus: status => { window.AURA_BACKEND_STATUS = status; }
+        });
+        if (window.HANACX && window.HANACX.getNativeStatus && window.HANACX_BRIDGE) {
+          window.HANACX_BRIDGE.setAdapter('native');
+        }
+      } catch (error) {
+        window.AURA_BACKEND_LOAD_ERROR = error && error.message ? error.message : String(error);
+        try { window.AURA_BACKEND = window.__createStandaloneBackend(); } catch (_) {}
+      }
+    </script>
+<script src="js/features/folder-scan-lyrics-import.js"></script>
+
+<link rel="stylesheet" href="css/patches/r47-fit.css">
+<link rel="stylesheet" href="css/patches/ql-premium.css">
+<link rel="stylesheet" href="css/patches/i18n-fit.css">
+<script src="js/features/i18n.js"></script>
+
+    <script src="js/features/media-session.js"></script>
+
+    <script src="js/ui/transparency-now-playing-v2.js"></script>
+
+    <script src="js/ui/adaptive-layout.js"></script>
+<script src="js/audio/master-stage-worklet.js"></script>
+
+<script src="js/audio/three-band-dynamics-auto-eq.js"></script>
+
+<script src="js/audio/dynamic-eq.js"></script>
+
+<script src="js/audio/fx-preset-state.js"></script>
+
+<script src="js/audio/headphone-crossfeed.js"></script>
+
+<script src="js/audio/impulse-response-loader.js"></script>
+
+<script src="js/audio/lufs-meter-auto-loudness.js"></script>
+<!-- Sound Lab layout + showcase layer (UI only, DSP untouched) -->
+<link rel="stylesheet" href="css/patches/r31-ui.css">
+<script src="js/ui/soundlab-tab-info.js"></script>
+<script src="js/ui/stem-toggle.js"></script>
+<script src="js/ui/now-playing-premium.js"></script>
+
+<!-- Sound Lab scroll behavior — hide top header + compact 6-mode bar while scrolling (UI only) -->
+<link rel="stylesheet" href="css/patches/r33-scroll.css">
+<script src="js/ui/scroll-state.js"></script>
+
+<!-- tapping a Sound Lab mode button scrolls to the top of that mode's content, right under the compact bar -->
+<script src="js/ui/soundlab-mode-nav-fit.js"></script>
+
+<!-- Now Playing cleanup — no source/status labels, centered cover + lyrics -->
+<link rel="stylesheet" href="css/patches/r36-np.css">
+<script src="js/ui/now-playing-meta-clean.js"></script>
+<script src="js/audio/quick-lab-push-mode.js"></script>
+
+<script src="js/audio/pro-dynamics-controls.js"></script>
+<script src="js/audio/vocal-tools.js"></script>
+
+<!-- =====================================================================
+ AURA OS — SOUND LAB · FOLD (หุบ/เปิด ทุกการ์ด) + ALIGN (จัดตำแหน่ง OFF / ค่า)
+ - ทุกการ์ดในหน้า Sound Lab (Quick Lab / Tone & EQ / Vocal & Clarity /
+ Bass & Dynamics / Spatial & Room / Neural & Monitor) แตะหัวการ์ดเพื่อหุบ/เปิดได้
+ - สถานะหุบ/เปิดจำต่อแท็บ (localStorage: aura.fold.v2)
+ - ปุ่ม ON/OFF ยังกดได้ตอนหุบ (หัวการ์ดไม่ถูกซ่อน)
+ - ปุ่ม ON/OFF และตัวเลขค่า อยู่ตำแหน่ง/ความกว้างเดียวกันทุกการ์ด
+ ===================================================================== -->
+<link rel="stylesheet" href="css/patches/fold-css.css">
+<script src="js/ui/soundlab-fold-align.js"></script>
+
+
+<!-- =====================================================================
+ AURA OS — NO-WRAP PILLS · ป้าย/ตัวเลขสั้น ๆ ต้องไม่ขึ้นบรรทัดใหม่กลางคำ
+ (เช่น "CONNECTE|D", "16.8|ms", "Vec[72|]") — สาเหตุหลัก: #app-viewport .aura-card { overflow-wrap:anywhere }
+ ===================================================================== -->
+<link rel="stylesheet" href="css/patches/nowrap-css.css">
+<script src="js/ui/nowrap-detector.js"></script>
+
+
+<!-- =====================================================================
+ AURA OS — RADIO STABILITY: ต่อสตรีมใหม่อัตโนมัติ (backoff) · จับสตรีมค้าง · กันข้ามไปเพลงในเครื่องเมื่อสตรีมหลุด
+ · ลอง URL สำรอง (https / SHOUTcast) · รู้จักออนไลน์/ออฟไลน์ · กลับมาจากพื้นหลัง · พักนานแล้วกลับเข้า "สด"
+ ===================================================================== -->
+<script src="js/features/radio-stream-recovery.js"></script>
+
+
+<!-- =====================================================================
+ AURA OS — NAV: หน้าหลัก · สำรวจ (คลังเพลง | วิทยุ | จับเสียงแอป) · Sound Lab · ตั้งค่า
+ + HOME (เว้นช่องเกมไว้ — AURA_HOME.register) + LIVE APP AUDIO CAPTURE (ขอสิทธิ์ · บล็อกแอปการเงิน/เสี่ยง)
+ ===================================================================== -->
+<link rel="stylesheet" href="css/patches/r45-css.css">
+<script src="js/ui/explore-nav-home-capture.js"></script>
+
+<script src="js/features/player-pack-a.js"></script>
+
+<!-- =====================================================================
+ AURA OS — PREMIUM SKIN
+ เลเยอร์ตกแต่งเพิ่มเติมเท่านั้น (CSS + JS ปรับ UI) — ไม่แตะ DSP / เส้นทางเสียง / state ของเครื่องเล่น
+ · กระจกหลายชั้น (ประกายสะท้อน, แสงเรืองขอบ, เงาลึก) ที่ทุกการ์ด ปุ่ม แถบหัว/เมนู/มินิเพลเยอร์
+ · พื้นหลัง Aurora อ่อน ๆ ให้กระจกมีอะไรให้หักเห (ปิดได้ / ลดอัตโนมัติใน OLED / ปิดใน E-Ink)
+ · สไลเดอร์ไล่สีตามค่า (bipolar จากศูนย์สำหรับ EQ) + ปุ่มหมุนโลหะ
+ · แผงปรับค่าใน ตั้งค่า > Theme & Appearance: ความมัน / แสงเรืองขอบ / เงา / ความใสแถบ / เบลอ / ความสด / Aurora
+ ===================================================================== -->
+<link rel="stylesheet" href="css/patches/r48-premium.css">
+
+<script src="js/patches/r48-premium.js"></script>
+
+<link rel="stylesheet" href="css/patches/r49-stem-css.css">
+<script src="js/patches/r49-stem.js"></script>
+<link rel="stylesheet" href="css/patches/r50-ni-css.css">
+<link rel="stylesheet" href="css/patches/r51-knob-css.css">
+<script src="js/patches/r51-knob.js"></script>
+<link rel="stylesheet" href="css/patches/r52-knobtheme-css.css">
+<script src="js/patches/r52-knobtheme.js"></script>
+<link rel="stylesheet" href="css/patches/r53-adv-css.css">
+<script src="js/patches/r53-adv.js"></script>
+<link rel="stylesheet" href="css/patches/r54-css.css">
+<script src="js/patches/r54.js"></script>
+<link rel="stylesheet" href="css/patches/r55-css.css">
+<script src="js/patches/r55.js"></script>
+<link rel="stylesheet" href="css/patches/r56-ni-compact.css">
+<script src="js/patches/r57-lock.js"></script>
+<link rel="stylesheet" href="css/patches/r58-css.css">
+<script src="js/patches/r58.js"></script>
+<link rel="stylesheet" href="css/patches/r59-css.css">
+<link rel="stylesheet" href="css/patches/r62-css.css">
+<script src="js/patches/r62.js"></script>
+<link rel="stylesheet" href="css/patches/r68-motion-css.css">
+<script src="js/patches/r68-motion.js"></script>
+
+<link rel="stylesheet" href="css/patches/r69-css.css">
+<script src="js/patches/r69.js"></script>
+
+<link rel="stylesheet" href="css/patches/r70-css.css">
+<script src="js/patches/r89-core.js"></script>
+<script src="js/patches/r70.js"></script>
+
+
+<link rel="stylesheet" href="css/patches/r75-css.css">
+<script src="js/patches/r75.js"></script>
+
+<link rel="stylesheet" href="css/patches/r79-css.css">
+<script src="js/patches/r79-aurora.js"></script>
+<script src="js/patches/r79-ui.js"></script>
+
+<link rel="stylesheet" href="css/patches/r87-switch-unify.css">
+<link rel="stylesheet" href="css/patches/r89-css.css">
+<link rel="stylesheet" href="css/patches/r91-css.css">
+<script src="js/patches/r91.js"></script>
+<script src="js/patches/r111-room-bleed.js"></script>
+<script src="js/patches/r98-presets.js"></script>
+<script src="js/patches/preset-ui.js"></script>
+<link rel="stylesheet" href="css/patches/r104-transparency-ui.css">
+<script src="js/patches/r104-transparency.js"></script>
+<link rel="stylesheet" href="css/patches/r105-premium-polish.css">
+<link rel="stylesheet" href="css/patches/r106-compact-lab-tabs.css">
+<link rel="stylesheet" href="css/patches/r107-preset-clear-css.css">
+<script src="js/patches/r107-preset-clear.js"></script>
+<script src="js/patches/r123-lab-crest.js"></script>
+
+<script src="js/patches/smooth-patch.js"></script>
+<script src="autoeq.js"></script>
+<script src="native-bridge.js"></script>
+<script src="native-ui.js"></script>
+</body>
+</html>

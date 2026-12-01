@@ -1,0 +1,2 @@
+target/
+# Cargo.lock is committed on purpose (this crate ships as a staticlib)

@@ -1,0 +1,177 @@
+/* ======================================================================
+ NOW PLAYING — PREMIUM LAYER (glass lyrics box, 3-dot menu, vinyl art, drag seek)
+ Uses theme tokens only, so all 6 themes keep working.
+ ====================================================================== */
+:root { --np-glass-pct: 22%; }
+
+/* backdrop: keep the transport legible over a bright cover */
+#np-backdrop::after {
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    background: linear-gradient(to bottom, transparent 38%, color-mix(in srgb, var(--bg-chassis) 62%, transparent) 100%);
+}
+
+/* top bar */
+#now-playing-drawer .np-iconbtn {
+    width: 42px; height: 42px; border-radius: 50%; flex: none;
+    display: flex; align-items: center; justify-content: center;
+}
+#now-playing-drawer .np-glassbtn:not(.aura-accent-pill) {
+    background: color-mix(in srgb, var(--bg-elevated) 42%, transparent);
+    backdrop-filter: blur(18px) saturate(1.4); -webkit-backdrop-filter: blur(18px) saturate(1.4);
+    border: 1px solid color-mix(in srgb, var(--text-primary) 13%, transparent);
+}
+#now-playing-drawer .np-glassbtn { border-radius: 50%; transition: transform .15s ease, background-color .2s ease; }
+#now-playing-drawer .np-glassbtn:active { transform: scale(.94); }
+#now-playing-drawer .np-glassbtn:focus-visible, #now-playing-drawer .np-track:focus-visible,
+.np-tools-menu .np-row:focus-visible, .np-tools-menu .np-pill:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.np-topline { display: flex; flex-direction: column; align-items: center; line-height: 1.3; min-width: 0; }
+.np-topline-main { font-size: .82rem; font-weight: 600; }
+.np-topline-sub { font-size: 11px; color: var(--text-muted); }
+
+/* artwork: lifts when playing, vinyl when there is no cover */
+.np-art {
+    position: relative; overflow: hidden; border-radius: 22px;
+    background: color-mix(in srgb, var(--bg-elevated) 70%, transparent);
+    border: 1px solid color-mix(in srgb, var(--text-primary) 14%, transparent);
+    box-shadow: 0 30px 60px -26px color-mix(in srgb, var(--accent) 48%, transparent), 0 16px 36px -16px rgba(0,0,0,.55);
+    transform: scale(.93);
+    transition: transform .55s cubic-bezier(.22,1,.36,1);
+}
+#now-playing-drawer[data-playing="true"] .np-art { transform: scale(1); }
+.np-vinyl {
+    position: absolute; inset: 7%; border-radius: 50%; display: grid; place-items: center;
+    background:
+        repeating-radial-gradient(circle at 50% 50%, transparent 0 2.4px, color-mix(in srgb, var(--text-primary) 6%, transparent) 2.8px 3.2px),
+        radial-gradient(circle at 28% 22%, color-mix(in srgb, var(--accent) 24%, var(--bg-surface)), var(--bg-surface) 68%);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 14%, transparent), 0 10px 30px -12px rgba(0,0,0,.6);
+    animation: np-spin 16s linear infinite; animation-play-state: paused;
+}
+.np-vinyl.hidden { display: none; }
+#now-playing-drawer[data-playing="true"] .np-vinyl { animation-play-state: running; }
+.np-vinyl-label {
+    width: 34%; aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center;
+    background: var(--accent); color: var(--accent-fg);
+    box-shadow: 0 0 0 7px color-mix(in srgb, var(--bg-chassis) 72%, transparent);
+}
+@keyframes np-spin { to { transform: rotate(360deg); } }
+
+/* title block */
+.np-meta { text-align: center; max-width: 100%; padding: 0 .5rem; }
+.np-title {
+    font-size: 1.4rem; line-height: 1.32; font-weight: 700; letter-spacing: -.01em; text-wrap: balance;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.np-sub {
+    margin-top: .3rem; font-size: .82rem; color: var(--text-secondary);
+    font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+/* lyrics: transparent glass box */
+.np-lyrics-glass {
+    position: relative; overflow: hidden; padding: 12px 10px 4px; border-radius: 22px;
+    background: rgba(128,128,128,.12);
+    background: color-mix(in srgb, var(--bg-chassis) var(--np-glass-pct), transparent);
+    backdrop-filter: blur(24px) saturate(1.5); -webkit-backdrop-filter: blur(24px) saturate(1.5);
+    border: 1px solid color-mix(in srgb, var(--text-primary) 14%, transparent);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--text-primary) 12%, transparent), 0 20px 44px -24px rgba(0,0,0,.6);
+}
+#np-lyrics-card[data-off="1"] { display: none; }
+.np-lyrics-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 6px 4px; }
+.np-lyrics-title { font-size: .78rem; font-weight: 600; }
+.np-lyrics-src { font-size: 11px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#np-lyrics-body.np-lyrics-body {
+    height: clamp(7.5rem, 24dvh, 14rem);
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 20%, #000 80%, transparent 100%);
+            mask-image: linear-gradient(to bottom, transparent 0, #000 20%, #000 80%, transparent 100%);
+}
+#np-lyrics-body.np-lyrics-body:has(.np-lyric-empty) { height: auto; -webkit-mask-image: none; mask-image: none; }
+.np-lyrics-body .np-lyric-line {
+    font-size: .95rem; line-height: 1.5; padding: .32rem .75rem; opacity: .55; color: var(--text-primary);
+    text-shadow: 0 1px 14px color-mix(in srgb, var(--bg-chassis) 55%, transparent);
+    transform-origin: center; transition: transform .28s cubic-bezier(.22,1,.36,1), opacity .25s ease;
+}
+.np-lyrics-body .np-lyric-line.is-past { opacity: .4; }
+.np-lyrics-body .np-lyric-line.is-active { font-size: .95rem; font-weight: 700; opacity: 1; transform: scale(1.1); }
+.np-lyrics-body .np-lyric-line.is-plain { opacity: .9; color: var(--text-secondary); transform: none; }
+.np-lyrics-body .np-lyric-empty { color: var(--text-secondary); font-size: .78rem; line-height: 1.6; }
+
+/* progress: slim rail, thumb appears on touch */
+.np-track { position: relative; width: 100%; height: 26px; cursor: pointer; touch-action: none; }
+.np-track::before {
+    content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 4px; margin-top: -2px; border-radius: 99px;
+    background: color-mix(in srgb, var(--text-primary) 18%, transparent); transition: height .15s, margin .15s;
+}
+.np-track-fill {
+    position: absolute; left: 0; top: 50%; width: 0; height: 4px; margin-top: -2px; border-radius: 99px;
+    background: var(--accent); transition: width .1s linear, height .15s, margin .15s;
+}
+.np-track-fill::after {
+    content: ""; position: absolute; right: -6px; top: 50%; width: 12px; height: 12px; margin-top: -6px; border-radius: 50%;
+    background: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 24%, transparent);
+    transform: scale(.8); transition: transform .15s;
+}
+.np-track:hover::before, .np-track[data-drag="1"]::before { height: 6px; margin-top: -3px; }
+.np-track:hover .np-track-fill, .np-track[data-drag="1"] .np-track-fill { height: 6px; margin-top: -3px; }
+.np-track:hover .np-track-fill::after, .np-track:focus-visible .np-track-fill::after, .np-track[data-drag="1"] .np-track-fill::after { transform: scale(1.15); }
+.np-track[data-drag="1"] .np-track-fill { transition: none; }
+.np-times { display: flex; justify-content: space-between; font-size: 11px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+
+/* play button */
+#now-playing-drawer .np-play { width: 4.5rem; height: 4.5rem; box-shadow: 0 14px 34px -10px color-mix(in srgb, var(--accent) 65%, transparent); transition: transform .15s ease; }
+#now-playing-drawer .np-play:active { transform: scale(.95); }
+
+/* portrait phones: leave room for a taller lyrics box */
+@media (orientation: portrait) {
+    #now-playing-drawer:has(#np-lyrics-card:not(.hidden):not([data-off="1"])) .hx-np-cover {
+        width: min(var(--np-size), 33dvh) !important; height: min(var(--np-size), 33dvh) !important;
+    }
+}
+
+/* 3-dot menu: glass popover */
+.np-tools-menu {
+    top: calc(100% + 10px); right: 0; padding: 0; overflow: hidden;
+    width: min(21.5rem, calc(100vw - 2.5rem));
+    border: 1px solid color-mix(in srgb, var(--text-primary) 15%, transparent); border-radius: 22px;
+    background: color-mix(in srgb, var(--bg-elevated) 91%, transparent);
+    backdrop-filter: blur(32px) saturate(1.6); -webkit-backdrop-filter: blur(32px) saturate(1.6);
+    box-shadow: 0 28px 64px -14px rgba(0,0,0,.55), inset 0 1px 0 color-mix(in srgb, var(--text-primary) 10%, transparent);
+    transform-origin: top right; will-change: opacity, transform; contain: paint;
+}
+.np-tools-menu.hidden { display: none; }
+@keyframes np-pop { from { opacity: 0; transform: scale(.94) translateY(-4px); } to { opacity: 1; transform: none; } }
+.np-menu-scroll { max-height: min(72dvh, 36rem); overflow-y: auto; overscroll-behavior: contain; padding: 6px 6px 10px; }
+.np-menu-h { font-size: 11px; font-weight: 600; color: var(--text-muted); padding: 12px 10px 4px; }
+.np-tools-menu .np-row {
+    display: flex; align-items: center; gap: 12px; width: 100%; min-height: 54px;
+    padding: 8px 10px; border-radius: 14px; text-align: left; font-size: 13px;
+}
+.np-tools-menu .np-row:hover { background: color-mix(in srgb, var(--text-primary) 8%, transparent); }
+.np-row-ic {
+    width: 36px; height: 36px; flex: none; border-radius: 11px; display: grid; place-items: center;
+    background: color-mix(in srgb, var(--text-primary) 9%, transparent);
+}
+.np-row-ic svg { width: 18px; height: 18px; }
+.np-row-tx { flex: 1; min-width: 0; }
+.np-row-t { display: block; font-size: 13px; font-weight: 600; line-height: 1.35; }
+.np-row-s { display: block; font-size: 11px; color: var(--text-muted); line-height: 1.4; }
+.np-row-val { flex: none; font-size: 11px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.np-switch { flex: none; width: 42px; height: 24px; border-radius: 99px; position: relative; background: color-mix(in srgb, var(--text-primary) 22%, transparent); transition: background-color .2s; }
+.np-switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--bg-chassis); box-shadow: 0 1px 4px rgba(0,0,0,.4); transition: transform .2s cubic-bezier(.22,1,.36,1); }
+.np-row[aria-checked="true"] .np-switch { background: var(--accent); }
+.np-row[aria-checked="true"] .np-switch::after { transform: translateX(18px); background: var(--accent-fg); }
+.np-menu-block { display: flex; flex-direction: column; gap: 12px; padding: 4px 10px 6px; }
+.np-pillrow { display: flex; gap: 6px; }
+.np-tools-menu .np-pill {
+    flex: 1; width: auto; min-height: 38px; padding: 6px 10px; border-radius: 11px; justify-content: center; font-size: 12px; font-weight: 600;
+    border: 1px solid color-mix(in srgb, var(--text-primary) 14%, transparent);
+    background: color-mix(in srgb, var(--text-primary) 6%, transparent); color: var(--text-secondary);
+}
+.np-tools-menu .np-pill[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+.np-switchrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; font-weight: 500; }
+.np-switchrow .np-pill { flex: none; width: auto; min-width: 58px; }
+
+@media (prefers-reduced-motion: reduce) {
+    .np-art, .np-tools-menu, .np-lyrics-body .np-lyric-line, .np-track-fill, .np-track::before { transition: none; animation: none; }
+    .np-art { transform: none; }
+    .np-vinyl { animation: none; }
+}

@@ -1,0 +1,18 @@
+/* ===== · cover spin / motion switch / cover theme highlights. Layer only: no DSP, no audio graph, no player state. ===== */
+/* Motion OFF stops every CSS-driven spin and drift (the switch only used to stop the JS part) */
+html.hx-motion-off .np-vinyl,
+html.hx-motion-off #mini-cover-icon,
+html.hx-motion-off #np-ambient,
+html.hx-motion-off #now-playing-drawer #np-ambient{animation:none !important}
+/* Cover styles drive rotation from JS and only for disc styles; the CSS 16s spin must never turn a square cover */
+.hx-cs>#np-cover-fallback,.hx-cs .np-vinyl{animation:none !important}
+/* Cover theme: highlights follow the cover colour, not just the glow */
+:root.hx-cov-on #mini-progress-fill,
+:root.hx-cov-on .np-track-fill,
+:root.hx-cov-on .np-track-fill::after{background:rgb(var(--cov-rgb)) !important}
+:root.hx-cov-on .np-track-fill::after{box-shadow:0 0 0 4px rgb(var(--cov-rgb)/.28) !important}
+:root.hx-cov-on #now-playing-drawer .np-play{box-shadow:0 14px 34px -10px rgb(var(--cov-rgb)/.7) !important}
+:root.hx-cov-on #now-playing-drawer .np-art:not(.hx-cs){box-shadow:0 30px 60px -26px rgb(var(--cov-rgb)/.55),0 16px 36px -16px rgba(0,0,0,.55)}
+:root.hx-cov-on .np-lyrics-body .np-lyric-line.is-active{color:rgb(var(--cov-rgb))}
+:root.hx-cov-on .np-switch{--np-sw-on:rgb(var(--cov-rgb))}
+:root.hx-cov-on .np-row[aria-checked="true"] .np-switch{background:rgb(var(--cov-rgb))}

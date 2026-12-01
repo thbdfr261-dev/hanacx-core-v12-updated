@@ -1,0 +1,31 @@
+/* ===== · ONE switch design for every toggle (card, 3-dot menu, Cover/Lyrics panels) ===== */
+:root{--sw-w:48px;--sw-h:28px;--sw-k:20px;--sw-pad:3px;
+  --sw-off:color-mix(in srgb,var(--text-primary) 16%,transparent);
+  --sw-off-knob:color-mix(in srgb,var(--text-primary) 70%,transparent)}
+#hx-r70-card .h70-sw,.h79-sw,.np-switch,.cf-switch,.lu-switch{
+  box-sizing:border-box;flex:none;position:relative;width:var(--sw-w);height:var(--sw-h);border-radius:999px;
+  border:1px solid var(--border-strong);background:var(--sw-off);
+  box-shadow:inset 0 1px 3px rgb(0 0 0/.35);cursor:pointer;
+  transition:background-color .2s,border-color .2s,box-shadow .2s}
+#hx-r70-card .h70-sw i,.h79-sw i,.np-switch::after,.cf-switch::after,.lu-switch::after{
+  content:"";box-sizing:border-box;position:absolute;top:calc(var(--sw-pad) - 1px);left:calc(var(--sw-pad) - 1px);
+  width:var(--sw-k);height:var(--sw-k);border-radius:50%;background:var(--sw-off-knob);
+  box-shadow:0 1px 4px rgb(0 0 0/.45);
+  transition:transform .26s cubic-bezier(.34,1.4,.64,1),background-color .2s}
+#hx-r70-card .h70-sw[aria-checked="true"],.h79-sw[aria-checked="true"],
+.np-row[aria-checked="true"] .np-switch,
+.cf-switch[aria-checked="true"],.lu-switch[aria-checked="true"]{
+  background:var(--accent);border-color:var(--accent);box-shadow:inset 0 1px 3px rgb(0 0 0/.25)}
+#hx-r70-card .h70-sw[aria-checked="true"] i,.h79-sw[aria-checked="true"] i,
+.np-row[aria-checked="true"] .np-switch::after,
+.cf-switch[aria-checked="true"]::after,.lu-switch[aria-checked="true"]::after{
+  transform:translateX(calc(var(--sw-w) - var(--sw-k) - var(--sw-pad)*2));
+  background:var(--accent-fg,#000);box-shadow:0 1px 4px rgb(0 0 0/.35)}
+/* keep knob visible & focus ring consistent */
+#hx-r70-card .h70-sw:focus-visible,.np-row:focus-visible .np-switch{outline:2px solid var(--accent);outline-offset:2px}
+/* same row typography as the 3-dot menu rows */
+#hx-r70-card .h70-row b,.h79-row b{font-size:13.5px;font-weight:600;line-height:1.35}
+#hx-r70-card .h70-row span,.h79-row span.s{font-size:11.5px;line-height:1.4}
+#hx-r70-card .h70-row strong{font-size:13.5px;font-weight:600}
+#hx-r70-card{gap:18px}
+@media(prefers-reduced-motion:reduce){#hx-r70-card .h70-sw i,.np-switch::after{transition:none}}

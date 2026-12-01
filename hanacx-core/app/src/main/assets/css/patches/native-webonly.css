@@ -1,0 +1,4 @@
+      /* Android shell: controls the native DSP does not implement are hidden while a native track plays (class set by native-ui.js) */
+      .hx-native-note{display:none}
+      .hx-native-on .hx-native-note{display:block}
+      .hx-native-on [data-hx-web-only]{display:none !important}

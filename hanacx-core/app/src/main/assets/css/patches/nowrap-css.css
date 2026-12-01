@@ -1,0 +1,9 @@
+  /* ป้ายสถานะ / พิล: ห้ามตัดกลางคำ ห้ามถูกบีบ */
+  span.aura-ctrl, button.aura-ctrl.hx-nw, .hx-nw {
+    white-space: nowrap !important; overflow-wrap: normal !important; word-break: keep-all !important;
+    flex-shrink: 0; max-width: none; text-align: center;
+  }
+  /* ฝั่งซ้าย (ชื่อ + คำอธิบาย) ในแถวหัวการ์ด ย่อ/ตัดบรรทัดได้ ไม่ดันป้ายให้แตก */
+  #app-viewport .flex.justify-between > div:first-child:not(:only-child) { min-width: 0; flex: 1 1 auto; }
+  /* ตัวเลข/ค่า ที่เป็นหน่วยสั้น ๆ */
+  #app-viewport [id^="val-"], #app-viewport [id^="r38-v-"], #app-viewport .hx-val { white-space: nowrap; overflow-wrap: normal; word-break: keep-all; }

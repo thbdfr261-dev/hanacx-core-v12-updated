@@ -1,0 +1,20 @@
+/* ===== · cover theme · audio-reactive UI · shared-element cover flight ===== */
+#hx-ambient{position:fixed;inset:0;z-index:1;pointer-events:none;opacity:0;will-change:opacity,transform;
+  background:radial-gradient(120% 46% at 50% -12%,rgb(var(--cov-rgb,128 128 128)/.34),transparent 72%),
+             radial-gradient(110% 38% at 50% 114%,rgb(var(--cov-rgb,128 128 128)/.26),transparent 72%),
+             radial-gradient(40% 30% at 100% 50%,rgb(var(--cov-rgb,128 128 128)/.10),transparent 80%)}
+:root.hx-cov-on :focus-visible{outline-color:rgb(var(--cov-rgb))}
+:root.hx-cov-on #hx-nav-pill{box-shadow:inset 0 1px 0 rgb(255 255 255/.4),inset 0 -1px 0 rgb(0 0 0/.2),0 8px 24px -8px rgb(var(--cov-rgb)/calc(.75*var(--cov-a,1)))}
+:root.hx-cov-on #mini-player{box-shadow:0 16px 44px -16px rgb(var(--cov-rgb)/calc(.6*var(--cov-a,1))),0 0 0 1px rgb(var(--cov-rgb)/calc(.28*var(--cov-a,1)))}
+:root.hx-cov-on #lab-spectrum-canvas{filter:drop-shadow(0 0 12px rgb(var(--cov-rgb)/calc(.55*var(--cov-a,1))))}
+:root.hx-cov-on input.hx-slider:active::-webkit-slider-thumb{box-shadow:0 0 0 7px rgb(var(--cov-rgb)/.28),0 3px 8px rgb(0 0 0/.45)}
+.hx-fly{position:fixed;z-index:120;pointer-events:none;background-size:cover;background-position:center;background-color:#111;box-shadow:0 26px 60px -18px rgb(0 0 0/.65),0 0 0 1px rgb(255 255 255/.1);will-change:left,top,width,height,border-radius}
+#hx-r70-card .h70-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+#hx-r70-card .h70-row b{display:block;font-size:12.5px;font-weight:600;color:var(--text-primary)}
+#hx-r70-card .h70-row span{display:block;font-size:11px;line-height:1.4;color:var(--text-secondary)}
+#hx-r70-card .h70-sw{flex:none;position:relative;width:48px;height:28px;border-radius:999px;border:1px solid var(--border-strong);background:color-mix(in srgb,var(--text-primary) 8%,transparent);cursor:pointer;transition:background .2s,border-color .2s}
+#hx-r70-card .h70-sw i{position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:var(--text-secondary);box-shadow:0 2px 4px rgba(0,0,0,.4);transition:transform .26s cubic-bezier(.34,1.4,.64,1),background .2s}
+#hx-r70-card .h70-sw[aria-checked="true"]{background:var(--accent);border-color:var(--accent)}
+#hx-r70-card .h70-sw[aria-checked="true"] i{transform:translateX(20px);background:var(--accent-fg,#000)}
+#hx-r70-card input[type=range]{width:100%;accent-color:var(--accent)}
+@media(prefers-reduced-motion:reduce){#hx-ambient{display:none}}

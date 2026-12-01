@@ -1,0 +1,7 @@
+#now-playing-drawer .np-topline{flex:1;min-height:1px}
+#now-playing-drawer .np-lyrics-head{display:none !important}
+#now-playing-drawer .np-meta,#now-playing-drawer .np-title,#now-playing-drawer .np-sub{text-align:center;margin-left:auto;margin-right:auto}
+#now-playing-drawer .np-sub:empty{display:none}
+#now-playing-drawer #np-lyrics-card{margin-left:auto;margin-right:auto}
+#np-lyrics-body.np-lyrics-body{text-align:center;scroll-behavior:auto}
+#np-lyrics-body .np-lyric-line{text-align:center}

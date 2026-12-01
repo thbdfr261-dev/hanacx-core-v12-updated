@@ -1,0 +1,33 @@
+/* · cover: DAC chip only when a name is saved or a device is detected · 4-STEM compact + theme colors */
+#hx55-dac.is-empty{display:none}
+#app-viewport .hx-sx-card{--hue:var(--accent)!important}
+#app-viewport .hx-sxcard{padding:9px 10px!important;gap:6px!important}
+#hx-stem-head{min-height:26px;padding-right:36px}
+#hx-stem-head .micro-label{font-size:10.5px}
+#hx-stem-reset{top:7px;right:8px;width:26px;height:26px;border-radius:9px}
+#hx-stem-reset svg{width:13px;height:13px}
+#hx-stem-engine-status{padding:3px 9px 3px 8px!important;font-size:9.5px!important;color:var(--text-secondary)!important;border-color:color-mix(in srgb,var(--accent) 28%,transparent)!important;background:color-mix(in srgb,var(--accent) 8%,var(--bg-elevated))!important}
+#hx-stem-engine-status::before{width:5px;height:5px;background:var(--accent);box-shadow:0 0 6px var(--accent)}
+@keyframes hxsxp{50%{opacity:.35;box-shadow:0 0 2px var(--accent)}}
+#hx-stem-body.hx-sx{gap:5px}
+#app-viewport .hx-sx-card{padding:7px 9px 7px 13px;gap:4px;border-radius:13px;border-color:var(--border-hairline);background:linear-gradient(120deg,color-mix(in srgb,var(--accent) 6%,var(--bg-elevated)),var(--bg-elevated) 62%);box-shadow:inset 0 1px 0 rgba(255,255,255,.05)}
+.hx-sx-card::before{top:9px;bottom:9px;width:2px;box-shadow:none}
+.hx-sx-top{gap:8px}
+.hx-sx-id{gap:7px}
+.hx-sx-dot{width:7px;height:7px;box-shadow:0 0 0 2px color-mix(in srgb,var(--hue) 18%,transparent)}
+.hx-sx-name{flex-direction:row;align-items:baseline;gap:7px}
+.hx-sx-name b{font-size:13px}
+.hx-sx-name i{font-size:10px}
+.hx-sx-read{flex-direction:row;gap:0}
+.hx-sx-read i{display:none}
+.hx-sx-read b{padding:1px 8px;font-size:11.5px}
+.hx-sx-row{grid-template-columns:28px minmax(0,1fr) 28px 28px 28px;gap:5px}
+#app-viewport .hx-sx-step,#app-viewport .hx-sx-btn{width:28px;height:28px;border-radius:9px}
+.hx-sx-step{font-size:15px}
+.hx-sx-btn{font-size:11px}
+.hx-sx-m{margin-left:3px}
+.hx-sx-range{height:28px}
+.hx-sx-range::-webkit-slider-runnable-track{height:5px}
+.hx-sx-range::-moz-range-track{height:5px}
+.hx-sx-range::-webkit-slider-thumb{width:18px;height:18px;margin-top:-6.5px;box-shadow:0 0 0 3px color-mix(in srgb,var(--hue) 28%,transparent),0 2px 6px rgba(0,0,0,.5)}
+.hx-sx-range::-moz-range-thumb{width:18px;height:18px}

@@ -1,0 +1,5 @@
+/* · เห็นภาพพื้นหลังชัดผ่านการ์ดกระจก: ตัวอักษรมีเงาบางๆ แทนการใช้พื้นทึบ */
+html[data-ui-clear="on"] :is(.aura-card,.aura-card-active,.aura-subsurface,header.sticky,#main-nav,#mini-player){
+  text-shadow:0 1px 2px color-mix(in srgb,var(--bg-chassis) 85%,transparent),0 0 10px color-mix(in srgb,var(--bg-chassis) 60%,transparent)}
+html[data-ui-clear="on"] :is(.aura-accent-pill,.aura-accent-soft){text-shadow:none}
+:root[data-theme][data-ui-clear="on"] .aura-card{background-image:none}

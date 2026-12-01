@@ -1,0 +1,174 @@
+        /* ====================================================================== MOBILE FIT — adaptive density for Android phones / narrow WebViews
+ Keep desktop proportions; compact spacing only at phone breakpoints.
+ ====================================================================== */
+        :root { --aura-mobile-gutter: clamp(10px, 3.4vw, 16px); }
+        html, body { width: 100%; max-width: 100%; min-width: 0; }
+        html { min-height: 100%; height: 100%; }
+        body { min-height: 100vh; min-height: 100dvh; overflow-x: hidden; }
+        *, *::before, *::after { box-sizing: border-box; }
+        img, video, canvas, svg { max-width: 100%; }
+        #header-container, #app-viewport { min-width: 0; width: 100%; }
+        #app-viewport {
+            max-width: 672px;
+            padding-left: var(--aura-mobile-gutter);
+            padding-right: var(--aura-mobile-gutter);
+            margin-left: auto;
+            margin-right: auto;
+        }
+        #main-nav {
+            width: auto;
+            max-width: min(480px, calc(100vw - 20px));
+            left: 10px;
+            right: 10px;
+        }
+        #mini-player {
+            width: auto;
+            max-width: min(640px, calc(100vw - 24px));
+            left: 12px;
+            right: 12px;
+        }
+        #app-viewport .aura-card,
+        #app-viewport .aura-card-active,
+        #app-viewport .aura-subsurface,
+        #app-viewport .grid,
+        #app-viewport .flex { min-width: 0; }
+        #app-viewport .grid > *, #app-viewport .flex > * { min-width: 0; }
+        #app-viewport table { display: block; max-width: 100%; overflow-x: auto; }
+        #app-viewport pre, #app-viewport code { overflow-wrap: anywhere; }
+
+        @media (max-width: 640px) {
+            header { padding-left: var(--aura-mobile-gutter); padding-right: var(--aura-mobile-gutter); }
+            #header-container { max-width: 100%; gap: 8px; }
+            #app-viewport {
+                padding-top: 12px !important;
+                padding-bottom: 12px !important;
+                margin-bottom: calc(6.75rem + env(safe-area-inset-bottom, 0px)) !important;
+            }
+            body:has(#mini-player:not(.hidden)) #app-viewport {
+                margin-bottom: calc(10.75rem + env(safe-area-inset-bottom, 0px)) !important;
+            }
+            #main-nav {
+                bottom: calc(0.55rem + env(safe-area-inset-bottom, 0px));
+                max-width: min(480px, calc(100vw - 20px));
+            }
+            #main-nav > div { padding: 4px; gap: 4px; }
+            #main-nav button { min-width: 0; padding: 7px 3px; }
+            #mini-player { bottom: calc(5.65rem + env(safe-area-inset-bottom, 0px)); }
+            #app-viewport .p-5 { padding: 0.9rem !important; }
+            #app-viewport .p-4 { padding: 0.82rem !important; }
+            #app-viewport .p-3\.5 { padding: 0.72rem !important; }
+            #app-viewport .px-5 { padding-left: 0.9rem !important; padding-right: 0.9rem !important; }
+            #app-viewport .gap-5 { gap: 0.9rem !important; }
+            #app-viewport .gap-4 { gap: 0.72rem !important; }
+            #app-viewport .gap-3\.5 { gap: 0.72rem !important; }
+            #app-viewport .text-2xl { font-size: 1.3rem !important; line-height: 1.3 !important; }
+            #app-viewport .text-xl { font-size: 1.12rem !important; line-height: 1.35 !important; }
+            #app-viewport .text-lg { font-size: 1rem !important; line-height: 1.4 !important; }
+            #app-viewport .hx-knob svg { width: clamp(66px, 19vw, 82px) !important; height: clamp(66px, 19vw, 82px) !important; }
+            #app-viewport .hx-knob { max-width: 100%; }
+            #app-viewport .aura-card { overflow-wrap: anywhere; }
+            #app-viewport input:not([type="checkbox"]):not([type="range"]),
+            #app-viewport select, #app-viewport textarea { max-width: 100%; min-width: 0; }
+        }
+        @media (max-width: 390px) {
+            :root { --aura-mobile-gutter: 10px; }
+            #app-viewport { padding-top: 10px !important; }
+            #app-viewport .p-5 { padding: 0.78rem !important; }
+            #app-viewport .p-4 { padding: 0.7rem !important; }
+            #app-viewport .p-3\.5 { padding: 0.62rem !important; }
+            #app-viewport .gap-4 { gap: 0.62rem !important; }
+            #app-viewport .gap-3\.5 { gap: 0.62rem !important; }
+            #app-viewport .hx-knob svg { width: 68px !important; height: 68px !important; }
+            #app-viewport .hx-integration-summary { gap: 6px; }
+            #main-nav button { font-size: 10px; }
+            #main-nav button svg { width: 17px; height: 17px; }
+        }
+        @media (max-height: 700px) and (max-width: 640px) {
+            #hx-bottom-sheet { max-height: 92dvh; }
+            #hx-bottom-sheet-body { max-height: 76dvh; }
+            #now-playing-drawer { overflow-y: auto; }
+            #radio-floating-window { top: calc(58px + env(safe-area-inset-top, 0px)) !important; max-height: calc(100dvh - 72px); }
+        }
+
+    
+        /* Sound Lab categories are a horizontal, touch-scrollable selector rail */
+        .hx-soundlab-mode-grid {
+            display: flex !important;
+            flex-flow: row nowrap !important;
+            align-items: center;
+            justify-content: flex-start;
+            gap: 8px !important;
+            padding: 8px !important;
+            min-width: 0;
+            max-width: 100%;
+            overflow-x: auto !important;
+            overflow-y: hidden !important;
+            overscroll-behavior-x: contain;
+            -webkit-overflow-scrolling: touch;
+            scroll-snap-type: x proximity;
+            scrollbar-width: thin;
+            scrollbar-color: var(--border-strong) transparent;
+            touch-action: pan-x pan-y;
+        }
+        .hx-soundlab-mode-grid::-webkit-scrollbar { height: 4px; }
+        .hx-soundlab-mode-grid::-webkit-scrollbar-track { background: transparent; }
+        .hx-soundlab-mode-grid::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 99px; }
+        .hx-soundlab-mode-btn {
+            display: inline-flex !important;
+            flex: 0 0 auto !important;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            white-space: nowrap !important;
+            overflow: visible;
+            min-width: max-content !important;
+            min-height: 39px;
+            height: auto !important;
+            line-height: 1.15 !important;
+            padding: 9px 13px !important;
+            border: 1px solid var(--border-hairline);
+            border-radius: 9px;
+            scroll-snap-align: start;
+            font-size: 11px;
+        }
+        .hx-soundlab-mode-btn.is-active {
+            border-color: var(--accent) !important;
+            background: var(--accent-soft);
+            color: var(--text-primary);
+        }
+        .hx-stem-card { padding: 8px !important; border-radius: 9px; gap: 6px !important; }
+        .hx-stem-control {
+            min-width: 0;
+            min-height: 27px;
+            padding: 3px 7px;
+            border: 1px solid var(--border-strong) !important;
+            border-radius: 7px;
+            background: var(--bg-elevated) !important;
+            color: var(--text-secondary) !important;
+            font-size: 10px;
+            line-height: 1;
+            font-weight: 800;
+            letter-spacing: .04em;
+        }
+        .hx-stem-control.is-active {
+            border-color: var(--accent) !important;
+            background: var(--accent-soft) !important;
+            color: var(--text-primary) !important;
+        }
+        .hx-stem-step {
+            width: 25px;
+            min-width: 25px;
+            height: 26px;
+            border: 1px solid var(--border-hairline);
+            border-radius: 6px;
+            background: var(--bg-elevated);
+            font-weight: 800;
+        }
+        .hx-stem-range { width: 100%; min-width: 0; height: 18px; accent-color: var(--accent); }
+        .hx-stem-range:focus-visible, .hx-stem-control:focus-visible, .hx-stem-step:focus-visible,
+        .hx-soundlab-mode-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+        @media (max-width: 380px) {
+            .hx-soundlab-mode-grid { gap: 6px !important; padding: 7px !important; }
+            .hx-soundlab-mode-btn { padding: 8px 11px !important; font-size: 10px; }
+            .hx-stem-card { padding: 7px !important; }
+        }

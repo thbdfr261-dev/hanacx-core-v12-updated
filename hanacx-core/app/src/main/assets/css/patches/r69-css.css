@@ -1,0 +1,48 @@
+/* ===== · premium layer (additive; only overrides visuals) ===== */
+:root{--h69-ease:cubic-bezier(.22,1,.36,1);--h69-ios:cubic-bezier(.32,.72,0,1);--h69-spring:cubic-bezier(.34,1.4,.64,1)}
+::selection{background:color-mix(in srgb,var(--accent) 34%,transparent)}
+*{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--text-muted) 38%,transparent) transparent}
+.aura-card{transition:box-shadow .35s var(--h69-ease),border-color .3s,background-color .3s,transform .25s var(--h69-ease)}
+@media(hover:hover){.aura-card:where(button,[onclick]):hover,.aura-ctrl:hover{filter:brightness(1.07)}}
+:where(button,[role=slider],[tabindex]):focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:inherit}
+#main-nav{box-shadow:0 -12px 40px -18px rgb(0 0 0/.55),inset 0 1px 0 rgb(255 255 255/.07)}
+body>header.sticky{box-shadow:0 10px 30px -18px rgb(0 0 0/.6)}
+/* bottom sheet: iOS-style easing, drag-friendly */
+#hx-bottom-sheet{transition:transform .38s var(--h69-ios);box-shadow:0 -24px 60px -16px rgb(0 0 0/.6),inset 0 1px 0 rgb(255 255 255/.1);will-change:transform}
+#hx-sheet-handle>div{border-radius:99px}
+/* Now Playing: cover tint across the whole page + grabber */
+#now-playing-drawer::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;opacity:.9;transition:background .8s ease;
+  background:radial-gradient(120% 55% at 50% -8%,color-mix(in srgb,var(--hx-cov,var(--accent)) 34%,transparent),transparent 72%),
+             radial-gradient(90% 40% at 50% 112%,color-mix(in srgb,var(--hx-cov,var(--accent)) 16%,transparent),transparent 70%)}
+.hx-np-grab{position:fixed;top:calc(env(safe-area-inset-top,0px) + 7px);left:50%;width:40px;height:4.5px;margin-left:-20px;border-radius:9px;z-index:3;pointer-events:none;
+  background:color-mix(in srgb,var(--text-primary) 38%,transparent);transition:width .25s var(--h69-ease),background .25s}
+#now-playing-drawer.hx-dragging .hx-np-grab{width:54px;background:color-mix(in srgb,var(--text-primary) 62%,transparent)}
+#now-playing-drawer.hx-dragging{will-change:transform;overflow:hidden}
+#now-playing-drawer .np-times{font-variant-numeric:tabular-nums;letter-spacing:.02em}
+/* waveform seek */
+#np-progress-track.hx-wf{height:72px;margin:0}
+#now-playing-drawer .np-times{padding:0 2px;font-size:12px;font-weight:500;letter-spacing:.05em;margin-top:-4px}
+#np-progress-track.hx-wf::before,#np-progress-track.hx-wf .np-track-fill{opacity:0 !important;box-shadow:none !important}
+#np-progress-track canvas.hx-wfc{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
+/* knob: detent flash + floating value */
+.hx-kcard.hx-detent .hx-knob svg{animation:h69-det .22s var(--h69-ease)}
+@keyframes h69-det{0%{transform:scale(1)}40%{transform:scale(1.07)}100%{transform:scale(1)}}
+.hx-kbub{position:fixed;left:0;top:0;z-index:95;pointer-events:none;min-width:56px;text-align:center;padding:7px 13px;border-radius:14px;
+  font:600 15px/1 'IBM Plex Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums;color:var(--accent-fg,#000);background:var(--accent);
+  box-shadow:0 12px 26px -8px rgb(0 0 0/.55),inset 0 1px 0 rgb(255 255 255/.35);opacity:0;translate:0 10px;scale:.82;
+  transition:opacity .16s,translate .24s var(--h69-spring),scale .24s var(--h69-spring)}
+.hx-kbub.on{opacity:1;translate:0 0;scale:1}
+.hx-kbub.pulse{scale:1.1}
+.hx-kbub::after{content:"";position:absolute;left:50%;bottom:-4px;width:10px;height:10px;margin-left:-5px;background:inherit;transform:rotate(45deg);border-radius:2px;z-index:-1}
+.hx-kbub.below::after{bottom:auto;top:-4px}
+/* collapsible Premium Skin card (same pattern as Knob style) */
+#hx-px-card .hx-px-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+#hx-px-card .hx-px-head::after,#hx-knobstyle-card .hx-ks-head::after{margin-top:5px}
+#hx-px-card .hx-px-head::after{content:'';flex:none;width:8px;height:8px;margin:7px 4px 0 0;border-right:2px solid var(--text-secondary);border-bottom:2px solid var(--text-secondary);transform:translateY(-2px) rotate(45deg);transition:transform .28s var(--h69-ease)}
+#hx-px-card.hx-f69c .hx-px-head::after,#hx-knobstyle-card.hx-f69c .hx-ks-head::after{transform:translateX(-2px) rotate(-45deg)}
+#hx-knobstyle-card .hx-ks-head::after{transition:transform .28s var(--h69-ease)}
+#hx-px-card .hx-px-head,#hx-knobstyle-card .hx-ks-head{cursor:pointer;-webkit-user-select:none;user-select:none}
+#hx-px-card.hx-f69c>:not(.hx-px-head),#hx-knobstyle-card.hx-f69c>:not(.hx-ks-head){display:none}
+#hx-px-card.hx-f69c,#hx-knobstyle-card.hx-f69c{gap:0}
+#hx-px-card .hx-px-head:focus-visible,#hx-knobstyle-card .hx-ks-head:focus-visible{outline:2px solid var(--accent);outline-offset:4px;border-radius:12px}
+@media(prefers-reduced-motion:reduce){.hx-kbub,.hx-np-grab,#hx-bottom-sheet{transition:none}.hx-kcard.hx-detent .hx-knob svg{animation:none}}

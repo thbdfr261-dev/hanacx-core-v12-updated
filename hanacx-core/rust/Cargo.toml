@@ -1,0 +1,26 @@
+[package]
+name = "hanacx-rs"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.77"
+description = "HANAC-X: memory-safe offline audio analysis, metadata parsing and stem post-processing behind a C ABI"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+name = "hanacx_rs"
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "unwind"
+strip = true
+debug = false
+
+[profile.dev]
+opt-level = 1
+overflow-checks = true

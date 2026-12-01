@@ -1,0 +1,80 @@
+name: ci
+on: [push, pull_request]
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: always
+jobs:
+  # C++ core + the Rust crate + the C++/Rust boundary + the JNI shim, under every compiler / sanitizer we care about.
+  native:
+    name: native (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: release-gcc,   cxx: g++,     type: Release, sanitize: none }
+          - { name: release-clang, cxx: clang++, type: Release, sanitize: none }
+          - { name: asan-ubsan,    cxx: g++,     type: Debug,   sanitize: asan }
+          - { name: tsan,          cxx: clang++, type: Debug,   sanitize: tsan }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4        # JNI headers for the engine / JNI-shim tests
+        with: { distribution: temurin, java-version: 17 }
+      - name: Rust toolchain
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: ThreadSanitizer needs a smaller ASLR range on current kernels
+        if: matrix.sanitize == 'tsan'
+        run: sudo sysctl vm.mmap_rnd_bits=28
+      - name: Configure
+        env: { CXX: "${{ matrix.cxx }}" }
+        run: cmake -B build -DCMAKE_BUILD_TYPE=${{ matrix.type }} -DHANACX_SANITIZE=${{ matrix.sanitize }} -DHANACX_WITH_RUST=ON -DHANACX_REQUIRE_JNI=ON
+      - run: cmake --build build -j
+      - run: ctest --test-dir build --output-on-failure --timeout 900
+      - name: Kotlin wrapper + JNI shim + Rust on a real JVM (-Xcheck:jni)   # SKIPs when no Kotlin compiler is found next to gradle
+        if: matrix.name == 'release-gcc'
+        run: bash tools/test_native_analysis_jvm.sh
+
+  # The Rust crate on its own: formatting, lints, tests (debug has overflow checks on), the bench example, and the minimum supported Rust version.
+  rust:
+    name: rust (${{ matrix.toolchain }})
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: rust } }
+    strategy:
+      fail-fast: false
+      matrix:
+        toolchain: [stable, "1.77"]
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install ${{ matrix.toolchain }} --profile minimal --component rustfmt --component clippy && rustup default ${{ matrix.toolchain }}
+      - run: cargo fmt --check
+        if: matrix.toolchain == 'stable'
+      - run: cargo clippy --locked --all-targets -- -D warnings
+        if: matrix.toolchain == 'stable'
+      - run: cargo test --locked
+      - run: cargo test --locked --release
+      - run: cargo build --locked --release --example bench
+
+  # The three Android targets must keep compiling (the real link happens in android.yml).
+  rust-android-targets:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: rust } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
+      - run: |
+          for t in aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android; do
+            cargo build --locked --release --target "$t"
+          done
+
+  web-patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: node tools/test_smooth.js
+      - run: node tools/test_native_bridge.js
+      - run: node tools/test_native_ui.js
+      - run: node tools/test_vocal_worklet.js
+      - run: node tools/test_autoeq.js

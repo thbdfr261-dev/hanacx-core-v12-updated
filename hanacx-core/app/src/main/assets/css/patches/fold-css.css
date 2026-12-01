@@ -1,0 +1,68 @@
+  /* ---------- fold: card shell ---------- */
+  #app-viewport .hx-fold-card { position: relative; }
+  #app-viewport .hx-fold-card.hx-collapsed { gap: 0 !important; row-gap: 0 !important; }
+  #app-viewport .hx-fold-card.hx-collapsed > :not(.hx-ch-head):not(.hx-fold-btn) { display: none !important; }
+  #app-viewport .hx-group.hx-collapsed > :not(.hx-bar) { display: none !important; }
+  #app-viewport .hx-group { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; }
+  #app-viewport .hx-group.hx-collapsed { gap: 0; }
+
+  /* ---------- header row ---------- */
+  #app-viewport .hx-ch-head {
+    cursor: pointer; align-items: center !important; padding-left: 30px; min-height: 28px;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #app-viewport .hx-ch-head > :first-child { min-width: 0; }
+  #app-viewport span.hx-ch-head { display: block; }
+  #app-viewport .hx-bar {
+    display: flex; align-items: center; gap: 0.5rem; grid-column: 1 / -1;
+    font-size: 0.75rem; font-weight: 600; min-height: 28px;
+  }
+  #app-viewport .hx-bar .hx-bar-title { min-width: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #app-viewport .hx-bar .hx-bar-hint { flex: 0 0 auto; font-weight: 400; color: var(--text-muted); font-size: 11px; }
+  #app-viewport .hx-group > .hx-bar { padding: 0.55rem 0.75rem 0.55rem 40px; position: relative; }
+
+  /* ---------- chevron: ซ่อนไอคอน > ทั้งหมด (แตะหัวการ์ดยังหุบ/เปิดได้) ---------- */
+  #app-viewport .hx-fold-btn { display: none !important; }
+  #app-viewport .hx-ch-head, #app-viewport .hx-group > .hx-bar { padding-left: 0; }
+  #app-viewport .hx-group > .hx-bar { padding-left: 0.75rem; }
+  #hx-stem-head > span::after { display: none !important; }
+  /* ---------- chevron (legacy rules, hidden above) ---------- */
+  #app-viewport .hx-fold-btn {
+    position: absolute; left: 10px; top: 12px; width: 22px; height: 22px; z-index: 2;
+    display: inline-flex; align-items: center; justify-content: center; padding: 0;
+    border-radius: 7px; border: 1px solid var(--border-hairline); background: transparent;
+    color: var(--text-secondary); cursor: pointer; line-height: 1;
+  }
+  #app-viewport .hx-fold-btn::before {
+    content: ''; width: 6px; height: 6px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor;
+    transform: translate(0, -2px) rotate(45deg); transition: transform .18s ease;
+  }
+  #app-viewport .hx-collapsed > .hx-fold-btn::before,
+  #app-viewport .hx-collapsed > .hx-bar > .hx-fold-btn::before { transform: translate(-2px, 0) rotate(-45deg); }
+  #app-viewport .hx-fold-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  #app-viewport .hx-group > .hx-bar > .hx-fold-btn { left: 12px; top: 50%; margin-top: -11px; }
+
+  /* ---------- fold-all bar ---------- */
+  #app-viewport .hx-foldall { display: flex; align-items: center; justify-content: flex-end; gap: 0.5rem; }
+  #app-viewport .hx-foldall .hx-foldall-lbl { margin-right: auto; color: var(--text-muted); font-size: 11px; }
+  #app-viewport .hx-foldall button {
+    min-width: 5.5rem; min-height: 30px; padding: 0 0.75rem; font-size: 11px; font-weight: 600; white-space: nowrap;
+    border-radius: 7px; border: 1px solid var(--border-hairline); background: var(--bg-surface); color: var(--text-primary, inherit);
+  }
+
+  /* ---------- align: ON/OFF toggles ---------- */
+  #app-viewport .hx-tgl {
+    display: inline-flex; align-items: center; justify-content: center; text-align: center;
+    min-width: 4.25rem; min-height: 30px; padding: 0 0.75rem; line-height: 1.2;
+    white-space: nowrap; flex: 0 0 auto;
+  }
+  #app-viewport .hx-ch-head > .hx-tgl,
+  #app-viewport .hx-ch-head > :last-child.hx-tgl { margin-left: auto; }
+
+  /* ---------- align: slider label / value rows ---------- */
+  #app-viewport .hx-row { display: flex; align-items: baseline; justify-content: space-between; gap: 0.75rem; }
+  #app-viewport .hx-row > :first-child { flex: 1 1 auto; min-width: 0; }
+  #app-viewport .hx-row > .hx-val {
+    flex: 0 0 auto; min-width: 4.75rem; text-align: right; white-space: nowrap;
+    font-variant-numeric: tabular-nums; margin-left: auto;
+  }

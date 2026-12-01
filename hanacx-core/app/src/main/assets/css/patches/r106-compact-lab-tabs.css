@@ -1,0 +1,7 @@
+/* · Sound Lab tabs: always the small version (no icons), fixed overlap */
+html:root:not(#hx) .hx-soundlab-mode-grid{gap:4px!important;padding:4px!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;overflow:hidden!important}
+@media(min-width:760px){html:root:not(#hx) .hx-soundlab-mode-grid{grid-template-columns:repeat(6,minmax(0,1fr))!important}}
+html:root:not(#hx) .hx-soundlab-mode-btn{min-height:32px!important;padding:5px 4px!important;gap:0!important;font-size:10px!important;line-height:1.1!important;letter-spacing:.02em!important;min-width:0!important;max-width:100%;overflow:hidden!important;border-radius:10px!important}
+html:root:not(#hx) .hx-soundlab-mode-btn::before{display:none!important}
+html:root:not(#hx) .hx-soundlab-mode-btn>span{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html:root:not(#hx) .hx-soundlab-mode-btn.is-active{box-shadow:0 0 0 1px var(--accent),0 4px 12px -6px var(--accent)!important}

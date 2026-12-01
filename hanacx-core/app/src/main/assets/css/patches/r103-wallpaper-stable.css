@@ -1,0 +1,21 @@
+/* · วอลเปเปอร์นิ่ง: ขนาดล็อกตาม "viewport ใหญ่สุด" ไม่หุบ/เด้งตอนแถบเบราว์เซอร์ซ่อน-โผล่ตอนเลื่อน */
+#wallpaper-layer{
+  top:0;left:0;right:0;bottom:auto;
+  width:100%;
+  height:100vh;                 /* fallback */
+  height:100lvh;                /* largest viewport: คงที่ ไม่เปลี่ยนตามแถบ URL */
+  min-height:100%;
+  contain:layout paint;
+  overflow:hidden;
+}
+#wallpaper-img{
+  position:absolute;top:0;left:0;
+  width:100%;height:100%;
+  object-fit:cover;object-position:center;
+  max-width:none;                /* กัน rule img{max-width:100%} ทำให้ขนาดแกว่ง */
+  transform:scale(var(--wp-scale,1.05));   /* ขยายชดเชยขอบจางเวลาเบลอแรง */
+  transform-origin:center;
+  transition:opacity .25s ease !important;  /* animate เฉพาะความโปร่ง ไม่ animate ขนาด */
+  user-select:none;-webkit-user-drag:none;
+}
+#wallpaper-tint{transition:opacity .25s ease !important}

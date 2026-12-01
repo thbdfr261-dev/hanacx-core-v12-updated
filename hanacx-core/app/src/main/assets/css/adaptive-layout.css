@@ -1,0 +1,122 @@
+        /* ====================================================================== ADAPTIVE LAYOUT — picks the right size for phone / tablet / laptop
+ phone <=640 · tablet 641-1023 · laptop 1024-1439 · desktop >=1440 · xl >=1920
+ Screens >=1024px wide, and phones held sideways, swap the bottom nav
+ for a left-hand rail so content keeps its height.
+ Everything below is driven by CSS; no JS is needed to choose a size.
+ ====================================================================== */
+        :root {
+            --app-max: 672px;        /* content width: Library / Radio / Settings */
+            --app-max-wide: 672px;   /* content width: Sound Lab */
+            --rail-w: 92px;
+            --rail-gap: 16px;
+        }
+        /* Fluid root size: 16px on phones, ~17px tablet, ~18px laptop, up to ~19px on big monitors.
+ Written in rem so the user's own browser font-size setting is still respected. */
+        html { font-size: clamp(1rem, 0.95rem + 0.22vw, 1.19rem); }
+        @media (max-width: 359px) { html { font-size: 15px; } }
+
+        body { --app-w: var(--app-max); }
+        body[data-tab="dsp"] { --app-w: var(--app-max-wide); }
+        #app-viewport, #header-container { max-width: var(--app-w) !important; }
+
+        .micro-label { font-size: max(11px, 0.6875rem); }
+        #main-nav button span { text-align: center; line-height: 1.2; overflow-wrap: anywhere; }
+
+        /* Lists reflow into as many columns as fit (1 on phones, 2+ on wider screens). */
+        #app-viewport .hx-list-grid {
+            display: grid !important;
+            grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--hx-min, 21rem)), 1fr));
+            gap: 0.5rem;
+        }
+        #app-viewport .hx-card-grid {
+            grid-template-columns: repeat(auto-fill, minmax(min(100%, 8.5rem), 1fr)) !important;
+        }
+
+        /* Now Playing cover scales with the screen but never taller than the viewport allows. */
+        .hx-np-cover {
+            --np-size: 15rem;
+            width: min(var(--np-size), 40vh) !important;
+            width: min(var(--np-size), 40dvh) !important;
+            height: min(var(--np-size), 40vh) !important;
+            height: min(var(--np-size), 40dvh) !important;
+        }
+
+        /* ---------- Tablet (portrait tablets, large phones, foldables) ---------- */
+        @media (min-width: 641px) {
+            :root { --app-max: 820px; --app-max-wide: 980px; --aura-mobile-gutter: 24px; }
+            #main-nav { max-width: 560px; }
+            #mini-player { max-width: min(var(--app-w), 880px); }
+            #now-playing-drawer > div { max-width: 34rem; }
+            .hx-np-cover { --np-size: 18rem; }
+            #app-viewport .hx-knob svg { width: clamp(90px, 10vw, 120px); height: clamp(90px, 10vw, 120px); }
+            #app-viewport .h-\[185px\] { height: 220px; }
+            #app-viewport .h-\[160px\] { height: 200px; }
+            #app-viewport .h-\[145px\] { height: 180px; }
+            #app-viewport .h-\[130px\] { height: 160px; }
+            #app-viewport .h-\[118px\], #app-viewport .h-\[115px\] { height: 135px; }
+        }
+
+        /* ---------- Laptop / desktop ---------- */
+        @media (min-width: 1024px) {
+            :root { --app-max: 1040px; --app-max-wide: 1240px; --aura-mobile-gutter: 28px; }
+            .hx-np-cover { --np-size: 22rem; }
+            #app-viewport .h-\[185px\] { height: 280px; }
+            #app-viewport .h-\[160px\] { height: 240px; }
+            #app-viewport .h-\[145px\] { height: 220px; }
+            #app-viewport .h-\[130px\] { height: 200px; }
+            #app-viewport .h-\[118px\], #app-viewport .h-\[115px\] { height: 150px; }
+        }
+        @media (min-width: 1440px) { :root { --app-max: 1160px; --app-max-wide: 1400px; } }
+        @media (min-width: 1920px) { :root { --app-max: 1320px; --app-max-wide: 1600px; } }
+
+        /* ---------- Side rail: laptops, landscape tablets, phones held sideways ---------- */
+        @media (min-width: 1024px) and (min-height: 320px), (min-width: 641px) and (max-height: 520px) {
+            body {
+                padding-left: calc(var(--rail-w) + var(--rail-gap) * 2 + env(safe-area-inset-left, 0px));
+                padding-right: env(safe-area-inset-right, 0px);
+            }
+            #main-nav {
+                top: 50%; bottom: auto;
+                left: calc(var(--rail-gap) + env(safe-area-inset-left, 0px)); right: auto;
+                width: var(--rail-w); max-width: none; margin: 0;
+                transform: translateY(-50%);
+            }
+            #main-nav > div { grid-template-columns: 1fr; gap: 6px; padding: 6px; }
+            #main-nav button { padding: 0.75rem 0.25rem; }
+            #main-nav button svg { width: 1.25rem; height: 1.25rem; }
+            #mini-player {
+                left: calc(var(--rail-w) + var(--rail-gap) * 2 + var(--aura-mobile-gutter) + env(safe-area-inset-left, 0px));
+                right: calc(var(--aura-mobile-gutter) + env(safe-area-inset-right, 0px));
+                bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+            }
+            #radio-minimized-pill { bottom: calc(7rem + env(safe-area-inset-bottom, 0px)); }
+            #app-viewport { margin-bottom: calc(8rem + env(safe-area-inset-bottom, 0px)) !important; }
+            body:has(#mini-player.hidden) #app-viewport { margin-bottom: calc(2rem + env(safe-area-inset-bottom, 0px)) !important; }
+        }
+
+        /* ---------- Phone held sideways: compact everything ---------- */
+        @media (min-width: 641px) and (max-width: 1023px) and (max-height: 520px) {
+            :root { --rail-w: 80px; --rail-gap: 10px; --aura-mobile-gutter: 16px; --app-max: 760px; --app-max-wide: 880px; }
+            html { font-size: 15px; }
+            header { padding-top: calc(0.35rem + env(safe-area-inset-top, 0px)) !important; padding-bottom: 0.35rem !important; }
+            #main-nav button { padding: 0.45rem 0.2rem; }
+        }
+
+        /* ---------- Landscape Now Playing: cover on the left, controls on the right ---------- */
+        @media (min-width: 700px) and (orientation: landscape) {
+            #now-playing-drawer > div {
+                max-width: 60rem; display: grid;
+                grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+                grid-template-rows: auto 1fr; column-gap: 3rem; row-gap: 1rem; align-content: stretch;
+            }
+            #now-playing-drawer > div > :nth-child(1) { grid-column: 1 / -1; }
+            #now-playing-drawer > div > :nth-child(2) { grid-column: 1; grid-row: 2; align-self: center; }
+            #now-playing-drawer > div > :nth-child(3) { grid-column: 2; grid-row: 2; align-self: center; }
+            .hx-np-cover {
+                --np-size: 24rem;
+                width: min(var(--np-size), 46vh) !important;
+                width: min(var(--np-size), 46dvh) !important;
+                height: min(var(--np-size), 46vh) !important;
+                height: min(var(--np-size), 46dvh) !important;
+            }
+        }

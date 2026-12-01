@@ -1,0 +1,82 @@
+        /* ====================================================================== NOW PLAYING v2 + UI TRANSPARENCY
+ ====================================================================== */
+        #np-backdrop {
+            z-index: 69; overflow: hidden; pointer-events: none;
+            background: var(--bg-chassis);
+            background: color-mix(in srgb, var(--bg-chassis) var(--np-pct), transparent);
+            backdrop-filter: blur(var(--ui-blur));
+            -webkit-backdrop-filter: blur(var(--ui-blur));
+        }
+        #np-ambient {
+            position: absolute; inset: -14%;
+            background-size: cover; background-position: center; background-repeat: no-repeat;
+            filter: blur(46px) saturate(1.3);
+            opacity: var(--np-ambient);
+            transition: opacity .45s ease;
+            transform: translateZ(0);
+        }
+        #now-playing-drawer { background: transparent; }
+        /* transparent Now Playing that shows the lights (aurora / wallpaper) but not the app UI behind it.
+ Toggle: html[data-np-clear="on"] (Transparency settings). The app pages fade out; lights stay visible. */
+        html[data-np-clear="on"] body:has(#np-backdrop:not(.hidden)) :is(#app-viewport, #mini-player, #radio-floating-window, #radio-minimized-pill, #main-nav, body > header) {
+            opacity: 0 !important; visibility: hidden !important; pointer-events: none !important;
+            transition: opacity .25s ease, visibility 0s linear .25s;
+        }
+        html[data-np-clear="on"] body:has(#np-backdrop:not(.hidden)) :is(#hx-aurora, #hx-aurora-grain) { visibility: visible !important; }
+        /* cover-art background mode (tick in Transparency settings).
+ Opaque base tinted with the cover's dominant colour + the cover itself as the page, no see-through to the app behind. */
+        html[data-np-cover="on"] #np-backdrop {
+            background: var(--np-cover-tint, var(--bg-chassis));
+            -webkit-backdrop-filter: none; backdrop-filter: none;
+            transition: background-color .5s ease;
+        }
+        html[data-np-cover="on"] #np-ambient {
+            inset: -8%;
+            filter: blur(var(--np-cover-blur, 14px)) saturate(1.25);
+        }
+        html[data-np-cover="on"] #np-backdrop::after {
+            background: linear-gradient(to bottom, rgba(0,0,0,.10) 0, transparent 30%, color-mix(in srgb, var(--np-cover-tint, var(--bg-chassis)) 55%, transparent) 100%);
+        }
+        .np-cover-swatch { display:inline-block; width:18px; height:18px; border-radius:50%; flex:none;
+            border:1px solid var(--border-strong, rgba(128,128,128,.5)); background: var(--np-cover-color, transparent); }
+        .np-tab { min-height: 40px; font-size: 11px; border: 1px solid var(--border-hairline); }
+        .np-tab[aria-selected="true"] { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+        .np-tab[aria-selected="false"] { background: color-mix(in srgb, var(--bg-surface) var(--ui-pct), transparent); color: var(--text-secondary); }
+        .np-row-btn { min-height: 46px; }
+        .np-chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px;
+            border: 1px solid var(--border-strong); font-size: 11px; line-height: 1.3; white-space: nowrap;
+            font-family: 'IBM Plex Mono', monospace; color: var(--text-secondary); }
+        .np-chip.is-on { background: var(--accent-soft); color: var(--accent); }
+        .np-chip-row { display: flex; gap: 6px; overflow-x: auto; overflow-y: hidden; padding-bottom: 4px;
+            scrollbar-width: thin; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
+        .np-chip-row > button { flex: 0 0 auto; white-space: nowrap; min-height: 38px; padding: 7px 13px; font-size: 11px; }
+        .np-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+        .np-field > .np-field-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+        .np-stem-row { display: grid; grid-template-columns: 4.6rem minmax(0, 1fr) 3.4rem auto auto; align-items: center; gap: 6px; }
+        .np-stem-btn { min-width: 34px; min-height: 34px; font-size: 11px; font-weight: 700;
+            border: 1px solid var(--border-strong); border-radius: 7px; background: var(--bg-elevated); color: var(--text-secondary); }
+        .np-stem-btn.is-on { background: var(--accent-soft); border-color: var(--accent); color: var(--text-primary); }
+        @media (max-width: 380px) {
+            .np-stem-row { grid-template-columns: 3.8rem minmax(0, 1fr) 3rem auto auto; gap: 4px; }
+        }
+
+        /* ---------- Touchscreens bigger than a phone: roomier tap targets ---------- */
+        @media (pointer: coarse) and (min-width: 641px) {
+            .hx-soundlab-mode-btn { min-height: 46px; }
+            #main-nav button { min-height: 52px; }
+            .hx-stem-control { min-height: 34px; }
+            .hx-stem-step { width: 32px; min-width: 32px; height: 32px; }
+            .hx-radio-country-btn, .hx-radio-genre-btn { min-height: 44px; }
+            input[type="range"].hx-slider::-webkit-slider-thumb { width: 22px; height: 22px; }
+            input[type="range"].hx-slider::-moz-range-thumb { width: 22px; height: 22px; }
+        }
+
+
+        /* ===== Lyrics panel (Now Playing) ===== */
+        .np-lyrics-body { height: clamp(5.5rem, 15vh, 9rem); overflow-y: auto; text-align: center; overscroll-behavior: contain; scroll-behavior: auto; }
+        .np-lyric-line { padding: .28rem .5rem; font-size: .8rem; line-height: 1.45; color: var(--text-muted); transition: color .2s, transform .2s, opacity .2s; word-break: break-word; }
+        .np-lyric-line[data-i] { cursor: pointer; opacity: .75; }
+        .np-lyric-line.is-past { opacity: .5; }
+        .np-lyric-line.is-active { color: var(--text-primary, inherit); font-weight: 700; opacity: 1; font-size: .92rem; }
+        .np-lyric-line.is-plain { color: var(--text-secondary); opacity: 1; cursor: default; }
+        .np-lyric-empty { padding: 1.6rem .75rem; font-size: .72rem; color: var(--text-secondary); }

@@ -1,0 +1,60 @@
+        /* ==========================================================================
+ 3. OLED IDLE BURN-IN GUARD, SCROLL-LOCK, BOTTOM SHEET & NOW PLAYING DRAWER
+ ========================================================================== */
+        body.hx-scroll-locked {
+            overflow: hidden !important;
+            touch-action: none !important;
+        }
+
+        body[data-oled-dimmed="true"] header,
+        body[data-oled-dimmed="true"] nav,
+        body[data-oled-dimmed="true"] #mini-player,
+        body[data-oled-dimmed="true"] #dotgrid-layer {
+            opacity: 0.16 !important;
+            transition: opacity 0.6s ease;
+        }
+
+        body[data-oled-dimmed="true"] .aura-card,
+        body[data-oled-dimmed="true"] .aura-card-active,
+        body[data-oled-dimmed="true"] .aura-subsurface {
+            border-color: rgba(255, 255, 255, 0.03) !important;
+            transition: opacity 0.6s ease, border-color 0.6s ease;
+        }
+
+        body[data-oled-dimmed="true"] main#app-viewport button,
+        body[data-oled-dimmed="true"] main#app-viewport input,
+        body[data-oled-dimmed="true"] main#app-viewport p,
+        body[data-oled-dimmed="true"] main#app-viewport span,
+        body[data-oled-dimmed="true"] main#app-viewport h3,
+        body[data-oled-dimmed="true"] main#app-viewport h4 {
+            opacity: 0.24;
+            transition: opacity 0.6s ease;
+        }
+
+        body[data-oled-dimmed="true"] #lab-spectrum-canvas,
+        body[data-oled-dimmed="true"] #hx-vu,
+        body[data-oled-dimmed="true"] #gonio-scope-canvas {
+            opacity: 1 !important;
+        }
+
+        #hx-bottom-sheet {
+            transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
+        }
+
+        #now-playing-drawer {
+            transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
+        }
+        .np-tools-menu {
+            position: absolute; top: calc(100% + 8px); right: 0; z-index: 90;
+            width: min(250px, calc(100vw - 2.5rem)); padding: 6px;
+            border: 1px solid var(--border-strong); border-radius: 14px;
+            background: var(--bg-elevated); box-shadow: 0 16px 44px rgba(0,0,0,.38);
+            backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+        }
+        .np-tools-menu button {
+            display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px;
+            padding: 10px 12px; border-radius: 9px; text-align: left; font-size: 12px;
+        }
+        .np-tools-menu button:hover, .np-tools-menu button:focus-visible { background: var(--bg-surface); }
+        .np-meter-track { height: 5px; overflow: hidden; border-radius: 99px; background: var(--border-strong); }
+        .np-meter-fill { height: 100%; width: 0%; border-radius: inherit; background: var(--accent); transition: width .12s linear; }

@@ -1,0 +1,35 @@
+/* · premium finish: depth, light edges, glow, tactile feedback. Skips flat themes (eink / nothing). */
+html{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;font-feature-settings:"kern","liga","tnum" 0}
+.tnum{font-variant-numeric:tabular-nums}
+::selection{background:color-mix(in srgb,var(--accent) 35%,transparent)}
+*{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--text-primary) 22%,transparent) transparent}
+:root:not([data-theme="eink"]):not([data-theme="nothing"]) .aura-card,:root:not([data-theme="eink"]):not([data-theme="nothing"]) .aura-card-active{
+ border-color:color-mix(in srgb,var(--text-primary) 11%,transparent);
+ box-shadow:inset 0 1px 0 color-mix(in srgb,var(--text-primary) 9%,transparent),inset 0 -1px 0 rgba(0,0,0,.18),0 18px 40px -26px rgba(0,0,0,.65)}
+:root:not([data-theme="eink"]):not([data-theme="nothing"]) .aura-card-active{box-shadow:inset 0 1px 0 color-mix(in srgb,var(--text-primary) 14%,transparent),0 0 0 1px color-mix(in srgb,var(--accent) 22%,transparent),0 20px 44px -24px color-mix(in srgb,var(--accent) 45%,transparent)}
+:root:not([data-theme="eink"]):not([data-theme="nothing"]) .aura-subsurface{box-shadow:inset 0 1px 0 color-mix(in srgb,var(--text-primary) 6%,transparent)}
+:root:not([data-theme="eink"]):not([data-theme="nothing"]) .aura-accent-pill{
+ background-image:linear-gradient(180deg,rgba(255,255,255,.28),rgba(255,255,255,0) 55%,rgba(0,0,0,.12));
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 6px 18px -8px color-mix(in srgb,var(--accent) 80%,transparent)}
+:root:not([data-theme="eink"]):not([data-theme="nothing"]) button,:root:not([data-theme="eink"]):not([data-theme="nothing"]) .aura-ctrl{transition:transform .16s cubic-bezier(.3,1.4,.5,1),background-color .2s,border-color .2s,box-shadow .25s,opacity .2s}
+:root:not([data-theme="eink"]):not([data-theme="nothing"]) button:not(:disabled):active{transform:scale(.965)}
+:root:not([data-theme="eink"]):not([data-theme="nothing"]) :is(button,input,select,[role="button"]):focus-visible{outline:2px solid color-mix(in srgb,var(--accent) 80%,transparent);outline-offset:2px}
+@media(hover:hover){:root:not([data-theme="eink"]):not([data-theme="nothing"]) .aura-ctrl:not(:disabled):hover{border-color:color-mix(in srgb,var(--text-primary) 28%,transparent)}}
+/* sliders: soft glow on the thumb while dragging */
+:root:not([data-theme="eink"]):not([data-theme="nothing"]) input.hx-slider::-webkit-slider-thumb{box-shadow:0 0 0 1px var(--border-strong),0 3px 10px -2px rgba(0,0,0,.6),0 0 14px -3px color-mix(in srgb,var(--accent) 70%,transparent)}
+:root:not([data-theme="eink"]):not([data-theme="nothing"]) input.hx-slider:active::-webkit-slider-thumb{transform:scale(1.18)}
+/* play button: gloss + halo */
+:root:not([data-theme="eink"]):not([data-theme="nothing"]) #now-playing-drawer .np-play{
+ background-image:linear-gradient(180deg,rgba(255,255,255,.32),rgba(255,255,255,0) 50%,rgba(0,0,0,.16));
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.45),inset 0 -2px 6px rgba(0,0,0,.18),0 0 0 6px color-mix(in srgb,var(--accent) 14%,transparent),0 16px 36px -10px color-mix(in srgb,var(--accent) 70%,transparent)}
+/* tools menu: sheet, rows, icon tiles */
+:root:not([data-theme="eink"]):not([data-theme="nothing"]) .np-tools-menu{box-shadow:0 30px 70px -20px rgba(0,0,0,.7),0 0 0 .5px color-mix(in srgb,var(--text-primary) 18%,transparent),inset 0 1px 0 color-mix(in srgb,var(--text-primary) 12%,transparent)!important;-webkit-backdrop-filter:blur(26px) saturate(1.5);backdrop-filter:blur(26px) saturate(1.5)}
+:root:not([data-theme="eink"]):not([data-theme="nothing"]) .np-tools-menu .np-row{transition:background-color .2s,transform .16s}
+:root:not([data-theme="eink"]):not([data-theme="nothing"]) .np-tools-menu .np-row:active{background:color-mix(in srgb,var(--text-primary) 8%,transparent)}
+:root:not([data-theme="eink"]):not([data-theme="nothing"]) .np-tools-menu .np-row-ic{
+ background:linear-gradient(145deg,color-mix(in srgb,var(--text-primary) 14%,transparent),color-mix(in srgb,var(--text-primary) 5%,transparent));
+ box-shadow:inset 0 1px 0 color-mix(in srgb,var(--text-primary) 16%,transparent),0 4px 10px -6px rgba(0,0,0,.6)}
+:root:not([data-theme="eink"]):not([data-theme="nothing"]) .np-tools-menu .np-row:hover .np-row-ic{color:var(--accent)}
+:root:not([data-theme="eink"]):not([data-theme="nothing"]) .hx-mn-chev{transition:transform .2s,opacity .2s}
+:root:not([data-theme="eink"]):not([data-theme="nothing"]) .np-tools-menu .np-row:active .hx-mn-chev{transform:translateX(3px);opacity:.9}
+@media(prefers-reduced-motion:reduce){:root:not([data-theme="eink"]):not([data-theme="nothing"]) button,:root:not([data-theme="eink"]):not([data-theme="nothing"]) .aura-ctrl,:root:not([data-theme="eink"]):not([data-theme="nothing"]) .np-tools-menu .np-row{transition:none}:root:not([data-theme="eink"]):not([data-theme="nothing"]) button:not(:disabled):active{transform:none}}

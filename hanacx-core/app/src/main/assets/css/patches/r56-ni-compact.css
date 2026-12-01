@@ -1,0 +1,10 @@
+/* · Neural Insight card: compact (smaller header, text and button; 3-line summary) */
+#app-viewport .hx-ni-card .hx-ni-head{min-height:44px;padding:8px 12px;gap:8px}
+.hx-ni-title{font-size:12.5px}
+#app-viewport #quick-neural-insight-badge{padding:3px 8px 3px 7px;gap:5px;font-size:9px}
+#quick-neural-insight-badge::before{width:5px;height:5px}
+.hx-ni-hint{font-size:10.5px}
+.hx-ni-body{gap:6px;padding:8px 12px 10px}
+#app-viewport #quick-neural-insight-text{font-size:12px;line-height:1.55;-webkit-line-clamp:3;height:4.65em;min-height:4.65em;max-height:4.65em}
+#app-viewport #quick-neural-insight-action{min-height:30px}
+#app-viewport #quick-neural-insight-action button{min-height:30px;padding:0 14px;border-radius:10px;font-size:11px}

@@ -1,0 +1,90 @@
+        /* ==========================================================================
+ 4. LAYERING, SAFE-AREA & OVERLAP FIXES (single z-index scale)
+ header 40 < mini-player 45 < nav 50 < PiP 60 < drawer 70 < sheet 80/85 < modal 90 < toast 100
+ ========================================================================== */
+        html { -webkit-text-size-adjust: 100%; }
+        button, [onclick], input[type="range"] { touch-action: manipulation; }
+        #app-viewport { padding-bottom: 1rem; margin-bottom: calc(13.5rem + env(safe-area-inset-bottom, 0px)); }
+        body:has(#mini-player.hidden) #app-viewport { margin-bottom: calc(7rem + env(safe-area-inset-bottom, 0px)); }
+        header { padding-top: calc(0.75rem + env(safe-area-inset-top, 0px)); }
+        #main-nav { z-index: 50; bottom: calc(1rem + env(safe-area-inset-bottom, 0px)); }
+        #mini-player { z-index: 45; bottom: calc(6rem + env(safe-area-inset-bottom, 0px)); }
+        #radio-floating-window { z-index: 60; max-height: calc(100dvh - 100px); overflow-y: auto; overscroll-behavior: contain; }
+        #radio-minimized-pill { z-index: 60; bottom: calc(14.5rem + env(safe-area-inset-bottom, 0px)); }
+        #now-playing-drawer { z-index: 70; padding-top: calc(1.25rem + env(safe-area-inset-top, 0px)); padding-bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px)); overscroll-behavior: contain; }
+        #hx-bottom-sheet-backdrop { z-index: 80; backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+        #hx-bottom-sheet { z-index: 85; padding-bottom: calc(1.75rem + env(safe-area-inset-bottom, 0px)); max-height: 88dvh; }
+        #hx-bottom-sheet-body { max-height: min(70vh, 70dvh); overscroll-behavior: contain; }
+        #preset-json-modal, #save-preset-modal, #scan-folder-modal { z-index: 90; }
+        #toast-stack { z-index: 100; }
+        #drop-overlay { z-index: 110; }
+        #radio-drag-handle, #hx-sheet-handle, #radio-minimized-pill { touch-action: none; user-select: none; }
+        body.hx-overlay-open { overflow: hidden; }
+        #toast-stack > div { max-width: 100%; word-break: break-word; }
+        :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+        }
+        @media (max-width: 380px) { #header-container .tnum.micro-label { letter-spacing: 0; } }
+        /* Added integration controls reuse the AURA token system and existing layer scale. */
+        .hx-integration-btn { min-height: 44px; padding: 0.65rem 0.8rem; width: 100%; white-space: normal; touch-action: manipulation; }
+        .hx-integration-control-label { min-height: 44px; display: flex; align-items: center; gap: 0.5rem; }
+        .hx-integration-summary { min-height: 44px; }
+        .hx-integration-btn:disabled { opacity: 0.42; cursor: not-allowed; }
+        #hx-integration-workspace details > summary::-webkit-details-marker { display: none; }
+        #hx-integration-workspace details > summary::after { content: '+'; color: var(--text-muted); font-family: 'IBM Plex Mono', monospace; }
+        #hx-integration-workspace details[open] > summary::after { content: '−'; }
+        #hx-integration-workspace input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent); flex: 0 0 auto; }
+        #hx-integration-workspace input[type="range"] { min-height: 44px; padding-block: 14px; }
+        @media (max-width: 380px) { #hx-integration-workspace .tnum { overflow-wrap: anywhere; } }
+
+        /* AURA UI repair pass: Thai text wrapping, compact radio controls and safe spacing */
+        .hx-neural-copy, #neural-insight-text, #quick-neural-insight-text {
+            display:block; width:100%; min-width:0; max-width:100%; white-space:normal !important;
+            overflow-wrap:anywhere; word-break:normal; line-break:loose; hyphens:none;
+            text-wrap:pretty; line-height:1.75; flex:1 1 100%;
+        }
+        #app-viewport .aura-card:has(.hx-neural-copy) { min-width:0; }
+        #app-viewport .aura-card:has(.hx-neural-copy) > div { min-width:0; flex-wrap:wrap; }
+        /* NEURAL INSIGHT jitter fix: reserve a fixed text box + action slot so live updates never change card height */
+        .hx-ni-card{display:grid !important;grid-template-columns:7.75rem minmax(0,1fr) 9.5rem;grid-template-areas:"badge text action";align-items:start;column-gap:.75rem;row-gap:.5rem}
+        #quick-neural-insight-badge{grid-area:badge;display:block;width:7.75rem;text-align:center;white-space:nowrap;margin-top:2px}
+        #quick-neural-insight-text{grid-area:text;text-wrap:wrap;font-variant-numeric:tabular-nums lining-nums;display:-webkit-box !important;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;height:5.25em;min-height:5.25em;max-height:5.25em;flex:none;contain:layout style}
+        #quick-neural-insight-action{grid-area:action;height:34px;display:flex;align-items:center;justify-content:flex-end}
+        #quick-neural-insight-action button{width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+        @media(max-width:560px){.hx-ni-card{grid-template-columns:7.75rem minmax(0,1fr);grid-template-areas:"badge action" "text text"} #quick-neural-insight-text{-webkit-line-clamp:4;height:7em;min-height:7em;max-height:7em}}
+        [id^="neural-val-"] { display:inline-block; min-width:4ch; text-align:right; font-variant-numeric:tabular-nums lining-nums; }
+        /* Radio country rail: consistent horizontal swipe, no wrapping or overlap. */
+        .hx-radio-country-grid { display:flex !important; flex-wrap:nowrap !important; overflow-x:auto; overflow-y:hidden; gap:8px; scrollbar-width:thin; -webkit-overflow-scrolling:touch; }
+        .hx-radio-country-grid > * { flex:0 0 auto; min-width:88px; }
+        .hx-radio-country-btn { min-height:42px; white-space:nowrap; }
+        .tnum, .tabular-nums { font-variant-numeric: tabular-nums lining-nums; }
+        .hx-radio-country-grid {
+            display:flex !important; flex-wrap:nowrap !important; align-items:center;
+            min-width:0; max-width:100%; overflow-x:auto; overflow-y:hidden;
+            overscroll-behavior-x:contain; scrollbar-width:thin; gap:8px !important;
+            padding:6px 8px !important;
+        }
+        .hx-radio-country-btn {
+            flex:0 0 auto; min-width:max-content; min-height:38px; white-space:nowrap;
+            line-height:1.2; text-align:center; padding:9px 14px !important;
+            overflow-wrap:normal; border-radius:999px;
+        }
+        #app-viewport [id^="stem-gain-lbl-"] {
+            display:inline-block; flex:0 0 52px; width:52px; min-width:52px; max-width:52px;
+            white-space:nowrap; overflow:visible; text-align:right; font-size:10px;
+            font-variant-numeric:tabular-nums; letter-spacing:-0.02em;
+        }
+        #app-viewport .aura-card:has([id^="stem-gain-lbl-"]) .flex.items-center.gap-1\.5 { min-width:0; }
+        .hx-radio-genre-row { max-width:100%; min-width:0; overscroll-behavior-x:contain; scrollbar-width:thin; }
+        .hx-radio-genre-btn { flex:0 0 auto; min-height:38px; line-height:1.2; }
+        .hx-radio-station-card { min-width:0; align-items:center; }
+        .hx-radio-station-card > * { min-width:0; }
+        .hx-radio-station-card h4 { overflow-wrap:anywhere; }
+        .hx-stem-notice { color:var(--text-secondary); font-size:10px; line-height:1.55; white-space:normal; overflow-wrap:anywhere; }
+        @media (max-width:420px) {
+            #app-viewport .hx-radio-station-card { gap:8px; padding:10px; }
+            #app-viewport .hx-radio-station-card .w-11 { width:38px; height:38px; }
+            #app-viewport .hx-radio-station-card .shrink-0 button { width:34px; height:34px; }
+            #app-viewport .hx-radio-country-btn { padding:8px 5px; font-size:10px; }
+        }

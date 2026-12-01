@@ -1,0 +1,5 @@
+/* · bottom tab bar slides away when scrolling down and returns when scrolling up (bottom-bar layout only) */
+#main-nav{transition:translate .3s cubic-bezier(.2,.8,.2,1),opacity .22s ease}
+html.hx-nav-away #main-nav{translate:0 calc(100% + 1.5rem + env(safe-area-inset-bottom,0px));opacity:0;pointer-events:none}
+html.hx-nav-away #mini-player{translate:0 5rem}
+@media(prefers-reduced-motion:reduce){#main-nav{transition:none}}
