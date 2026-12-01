@@ -128,6 +128,14 @@ const mockBridge = () => {
   const n0 = (await calls('playPicked')).length; await ev(i => playTrackByIndex(i), idx0); await p.waitForTimeout(300);
   ok((await calls('playPicked')).length === n0 && await ev(() => hxAudio.nativeActive === false), 'canPlay=false -> falls back to the web path');
 
+  // 11) media diagnostics: capture stalls/errors with bounded, privacy-conscious source metadata
+  await ev(() => { hxAudio.audioEl.dispatchEvent(new Event('waiting')); hxAudio.audioEl.dispatchEvent(new Event('stalled')); });
+  const diag = await ev(() => window.HANAC_AUDIO_DIAGNOSTICS && window.HANAC_AUDIO_DIAGNOSTICS.snapshot());
+  ok(Array.isArray(diag) && diag.some(x => x.event === 'waiting') && diag.some(x => x.event === 'stalled'), 'media diagnostics records waiting/stalled events');
+  ok(diag.every(x => !('sourceUrl' in x) && !('sourcePath' in x)), 'media diagnostics does not retain full source URLs or paths');
+  await ev(() => window.HANAC_AUDIO_DIAGNOSTICS.clear());
+  ok(await ev(() => window.HANAC_AUDIO_DIAGNOSTICS.snapshot().length === 0), 'media diagnostics can be cleared');
+
   ok(errs.length === 0, 'no page errors (' + errs.length + ')'); errs.slice(0, 5).forEach(e => console.log('   ' + e));
   await b.close(); console.log(fails ? fails + ' FAILED' : 'all native page tests passed'); process.exit(fails ? 1 : 0);
 })();
