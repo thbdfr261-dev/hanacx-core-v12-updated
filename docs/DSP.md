@@ -19,16 +19,29 @@ Parameter changes are click-free (coefficient ramps 20 ms, gain smoothing 15 ms,
 | `loudness.hpp` | ITU-R BS.1770-4 K-weighted meter: momentary, short-term, gated integrated LUFS (fixed memory). v12: RLB numerator is the standard's un-normalised `{1,-2,1}` (v11 read 0.043 dB low at 48 kHz). The offline, whole-file counterpart with LRA and true peak is `rust/src/loudness.rs` |
 | `resampler.hpp` | Kaiser-windowed sinc SRC, 512-phase table, any ratio, 3 quality levels |
 | `../resampling_writer.hpp` | **Wired into the engine**: when the device cannot run the file's rate, the stream opens at the device rate and the decoder thread converts with this SRC (flush-safe on seek). If that open fails, it falls back to Oboe's resampler. `nPlayedFrames`/`nBufferedFrames` still report source-rate frames. DSP then runs at the device rate |
-| `chain.hpp` | `DspChain` + `DspParams` + flat `float[247]` layout + lock-free triple-buffer mailbox for parameters; software volume (applied after the meters, so LUFS stays pre-volume) |
+| `chain.hpp` | `DspChain` + `DspParams` + flat `float[265]` layout (version 5) + lock-free triple-buffer mailbox for parameters; software volume (applied after the meters, so LUFS stays pre-volume) |
 
-## Parameter array (`float[247]`, layout version 3, Kotlin `DspSettings.toFloatArray()`)
-`[0]`=2 (version; version 1 is rejected) · `[1]` master on · `[2]` input gain dB · `[3]` output gain dB · `[4]` EQ on · `[5]` preamp dB · `[6]` auto-headroom ·
-`[7..206]` 40 bands × {on, type, freq, gainDb, q} (type: 1 peak, 2 low shelf, 3 high shelf, 4 LP, 5 HP, 6 notch, 7 BP, 8 AP) ·
-`[207]` MBC on · `[208]`/`[209]` crossover Hz · `[210..227]` 3 bands × {threshold, ratio, attackMs, releaseMs, kneeDb, makeupDb} ·
-`[228]` stereo on · `[229]` width · `[230]` mid dB · `[231]` side dB · `[232]` bass-mono Hz (0 = off) ·
-`[233]` crossfeed on · `[234]` level dB (-20..-1) · `[235]` cutoff Hz · `[236]` delay µs · `[237]` limiter on · `[238]` limiter ceiling dB (-12..0).
-Every value is clamped on decode (NaN -> default); a wrong version/size is rejected. The indices are computed from `kEqBands` in `chain.hpp`
-(`static_assert(kCount == 247)`) and mirrored in `Dsp.kt`; the two were cross-checked by printing both.
+## Current parameter array (`float[265]`, layout version 5, Kotlin `DspSettings.toFloatArray()`)
+
+The active JNI contract is **version 5** and exactly **265 floats**. Index `[0]` contains version value `5`; `DspLayout.COUNT` in `Dsp.kt` and `layout::kCount` in `chain.hpp` are both 265. The native decoder rejects a null/short array or a version other than 5.
+
+| Indices | Fields |
+|---|---|
+| `[0]` | Layout version = 5 |
+| `[1..6]` | Master on, input gain dB, output gain dB, EQ on, EQ preamp dB, EQ auto-headroom on |
+| `[7..206]` | 40 EQ bands × {on, filter type, frequency Hz, gain dB, Q} |
+| `[207..209]` | 3-band compressor on, crossover 1 Hz, crossover 2 Hz |
+| `[210..227]` | 3 compressor bands × {threshold dB, ratio, attack ms, release ms, knee dB, makeup dB} |
+| `[228..232]` | Stereo on, width, mid gain dB, side gain dB, bass-mono cutoff Hz |
+| `[233..236]` | Crossfeed on, level dB, cutoff Hz, interaural delay µs |
+| `[237..238]` | Limiter on, limiter ceiling dB |
+| `[239..242]` | De-esser on, threshold dB, depth dB, centre Hz |
+| `[243..246]` | Bass exciter on, amount, crossover Hz, warmth |
+| `[247..253]` | Glue compressor on, amount, attack ms, release ms, mix, sidechain HPF Hz, makeup dB |
+| `[254..259]` | Vocal saturation on, drive, warmth, mix, low Hz, high Hz |
+| `[260..264]` | Doubler on, amount, time ms, depth, spread |
+
+The offsets are defined in `include/hanacx/dsp/chain.hpp` and mirrored by `DspLayout` in `Dsp.kt`. Both sides contain checks for the 265-float layout.
 
 ## From JavaScript (Android shell)
 ```js
@@ -51,8 +64,8 @@ CPU on the build host (x86 VM, v12): whole chain ≈ 0.33 % (typical: 10 EQ band
 End of stream: the SRC tail is flushed (`ResamplingWriter::finish`, covered by `tests/test_engine.cpp`).
 `tests/test_engine.cpp` (real `native_engine.cpp` + fake Oboe device + fake JNIEnv): stream opened at the device rate, in-app SRC when it differs, bit-perfect downgrade on rate mismatch, >2 ch downmix, volume, limiter live-change, device-loss flag, EOS tail, with a negative control.
 
-## Not verified
-Nothing here has run on a device. The JNI engine runs on the host against a *fake* Oboe device (its behaviour is what the fake does, not what a real HAL does). The Kotlin was compiled once with the Kotlin 2.0 compiler against hand-written Android stubs (not the SDK) and its layout constants were cross-checked against C++; the page integration was exercised in Chromium against a mock bridge. The ARM64 inline-asm denormal guard (`FPCR.FZ`) is untested on hardware.
+## Verification boundary
+The native unit / parity / safety tests and JNI engine test use host builds; `tests/test_engine.cpp` uses a *fake* Oboe device, so it does not model a real Android audio HAL. GitHub Actions completed the Android Gradle APK build for the current documentation-only revision (run `46658464069`). This verifies compilation and linking, not audible output, routing, or callback behaviour on a phone. The ARM64 inline-assembly denormal guard (`FPCR.FZ`), real Oboe callbacks, USB DAC routing, and physical-device DSP behaviour remain unverified on hardware.
 
 ## v4 additions (layout 254): native glue stage
 
