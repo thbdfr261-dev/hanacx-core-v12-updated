@@ -8,10 +8,14 @@ WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
 JH="${JAVA_HOME:-$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")")}"
 CXX="${CXX:-g++}"
 
+# The standalone kotlinc may be newer than the Android Gradle plugin. Do not pin
+# -language-version here: Kotlin 2.4 removed language version 1.9; use the installed
+# compiler's default while keeping the JVM bytecode target fixed at 17.
+
 compile_kotlin() {   # compile_kotlin <outdir> <classpath> <files...>
   local out="$1" cp="$2"; shift 2
   if command -v kotlinc >/dev/null 2>&1; then
-    kotlinc -no-reflect -jvm-target 17 -language-version 1.9 -cp "$cp" -d "$out" "$@"
+    kotlinc -no-reflect -jvm-target 17 -cp "$cp" -d "$out" "$@"
     return
   fi
   local g lib; g="$(command -v gradle || true)"
@@ -20,7 +24,7 @@ compile_kotlin() {   # compile_kotlin <outdir> <classpath> <files...>
     local v j kcp; j="$(ls "$lib"/kotlin-compiler-embeddable-*.jar | head -1)"; v="${j##*kotlin-compiler-embeddable-}"; v="${v%.jar}"
     kcp="$j:$lib/kotlin-stdlib-$v.jar:$lib/kotlin-script-runtime-$v.jar:$lib/kotlin-reflect-$v.jar:$lib/kotlin-daemon-embeddable-$v.jar"
     kcp="$kcp:$(ls "$lib"/trove4j-*.jar | head -1):$(ls "$lib"/annotations-*.jar | head -1):$(ls "$lib"/kotlinx-coroutines-core-jvm-*.jar | head -1)"
-    java -cp "$kcp" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -cp "$lib/kotlin-stdlib-$v.jar:$cp" -jvm-target 17 -language-version 1.9 -d "$out" "$@"
+    java -cp "$kcp" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -cp "$lib/kotlin-stdlib-$v.jar:$cp" -jvm-target 17 -d "$out" "$@"
     STDLIB="$lib/kotlin-stdlib-$v.jar"
     return
   fi
