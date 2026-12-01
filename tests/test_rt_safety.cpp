@@ -101,7 +101,7 @@ int main() {
 
     // 0) The detector itself must work, or "0 violations" below means nothing. Each forbidden call, inside and outside a scope.
     {
-        std::mutex m; volatile char* sink = nullptr; static void* volatile gSink = nullptr;   // volatile: the compiler may otherwise elide paired allocations
+        std::mutex m; static char* volatile sink = nullptr; static void* volatile gSink = nullptr;   // volatile: the compiler may otherwise elide paired allocations
         hanacx_rt::state().quiet = true; hanacx_rt::reset();
         { gSink = std::malloc(64); std::free(gSink); m.lock(); m.unlock(); usleep(10); sink = new char[16]; delete[] sink; }
         CHECK(hanacx_rt::total() == 0, "detector control: forbidden calls OUTSIDE a real-time scope are not counted (%lu)", hanacx_rt::total());
@@ -109,7 +109,7 @@ int main() {
         CHECK(hanacx_rt::state().count[hanacx_rt::kMalloc] >= 1 && hanacx_rt::state().count[hanacx_rt::kFree] >= 1, "detector: malloc and free inside a scope are caught (%lu / %lu)", (unsigned long)hanacx_rt::state().count[hanacx_rt::kMalloc], (unsigned long)hanacx_rt::state().count[hanacx_rt::kFree]);
         hanacx_rt::reset(); { hanacx_rt::Scope rt; sink = new char[16]; delete[] sink; }
         CHECK(hanacx_rt::state().count[hanacx_rt::kMalloc] >= 1, "detector: operator new / delete (and so std::vector, std::function, make_shared) is caught");
-        hanacx_rt::reset(); { hanacx_rt::Scope rt; std::vector<float> v; v.push_back(1.f); v.push_back(2.f); v.push_back(3.f); }
+        hanacx_rt::reset(); { hanacx_rt::Scope rt; std::vector<float> v; v.push_back(1.f); v.push_back(2.f); v.push_back(3.f); gSink = v.data(); }
         CHECK(hanacx_rt::total() >= 2, "detector: std::vector growth is caught (%lu)", hanacx_rt::total());
         hanacx_rt::reset(); { hanacx_rt::Scope rt; m.lock(); m.unlock(); }
         CHECK(hanacx_rt::state().count[hanacx_rt::kMutex] == 1, "detector: std::mutex::lock is caught (%lu)", (unsigned long)hanacx_rt::state().count[hanacx_rt::kMutex]);

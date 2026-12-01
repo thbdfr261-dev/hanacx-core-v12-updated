@@ -24,3 +24,11 @@ Built with plain `g++` (a local minimal `jni.h` stub stood in for the JDK header
 
 ## Known assumptions (not bugs, not proven)
 - Channel order for loudness weights is WAVE / Android mask order. 3, 4 and 7 channels are ambiguous; for a 7-channel source in ffmpeg's 6.1 order the right surround would get 0 dB instead of +1.5 dB.
+
+## First CI run on GitHub (v12-updated) and the fixes that followed
+Passed there: native asan-ubsan, native tsan, rust 1.77, rust-android-targets, web-patch, `cargo fmt --check` (including the new Rust tests), and in release-gcc every ctest
+except `rt_safety` (core, ring, dsp, posmap, crossfade, resampling_writer, core_parity, dsp_parity, engine, native_analysis_stub, rust_ffi, native_analysis, rust_unit_release, rust_unit_debug).
+Failed, and what was changed (fixes below are NOT yet confirmed by a second CI run):
+1. rust (stable) clippy: `needless_range_loop` at `rust/src/fft.rs` (pre-existing code, newer clippy than 1.77). Loop now iterates `self.bitrev.iter().enumerate()`; same behaviour.
+2. native (release-clang): `tests/rt_guard.hpp` defined `posix_memalign` before clang's `mm_malloc.h` declared it without `noexcept`. `<mm_malloc.h>` is now included first.
+3. native (release-gcc): `rt_safety` check "operator new / delete is caught" failed, every other check incl. all 11 engine scenarios passed (0 violations). Most likely the compiler removed the probe's unobserved `new`/`delete` pair; the probes now store the pointer in a volatile variable. Hypothesis only: it did not reproduce with g++ 13 locally.

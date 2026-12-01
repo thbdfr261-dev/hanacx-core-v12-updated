@@ -59,8 +59,8 @@ impl ComplexFft {
         if n == 1 {
             return;
         }
-        for i in 0..n {
-            let j = self.bitrev[i] as usize;
+        for (i, &rev) in self.bitrev.iter().enumerate() {
+            let j = rev as usize;
             if i < j {
                 re.swap(i, j);
                 im.swap(i, j);

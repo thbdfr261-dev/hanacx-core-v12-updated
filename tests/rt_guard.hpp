@@ -17,6 +17,9 @@
 #include <pthread.h>
 #include <time.h>
 #include <unistd.h>
+#if defined(__x86_64__) || defined(__i386__)
+#include <mm_malloc.h>   // declares posix_memalign (clang: without noexcept). Must come BEFORE our definition below or clang rejects the redeclaration
+#endif
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
