@@ -41,7 +41,17 @@ echo "== Kotlin + stubs"
 javac -d "$WORK/classes" "$ROOT"/tests/jvm/stubs/org/json/*.java
 STDLIB=""
 compile_kotlin "$WORK/classes" "$WORK/classes" "$ROOT/app/src/main/java/com/hanacx/player/audio/NativeAnalysis.kt" "$ROOT/tests/jvm/NativeAnalysisJvmTest.kt"
-[ -n "$STDLIB" ] || STDLIB="$(dirname "$(command -v kotlinc)")/../lib/kotlin-stdlib.jar"
+if [ -z "$STDLIB" ]; then
+  # Resolve symlinks first: on Linux runners /usr/bin/kotlinc may point into
+  # /usr/share/kotlin/kotlinc, so deriving lib/ from the PATH entry is wrong.
+  KOTLINC_BIN="$(readlink -f "$(command -v kotlinc)")"
+  KOTLIN_HOME="$(cd "$(dirname "$KOTLINC_BIN")/.." && pwd)"
+  STDLIB="$KOTLIN_HOME/lib/kotlin-stdlib.jar"
+fi
+if [ ! -f "$STDLIB" ]; then
+  echo "Kotlin runtime stdlib not found: $STDLIB" >&2
+  exit 1
+fi
 echo "== run (java -Xcheck:jni)"
 java -Xcheck:jni -Djava.library.path="$WORK/lib" -cp "$WORK/classes:$STDLIB" NativeAnalysisJvmTestKt 2>&1 | tee "$WORK/out.txt" | grep -v "^Picked up"
 grep -q "^ALL PASSED" "$WORK/out.txt" && ! grep -qi "WARNING in native method" "$WORK/out.txt"
