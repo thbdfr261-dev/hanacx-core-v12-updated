@@ -133,6 +133,7 @@
             // Local Audio File, Pink Noise & Sine Sweep
             audioEl: null,
             mediaSourceNode: null,
+            mediaDiagnostics: [],
             leadAudioEl: null, backingAudioEl: null,
             leadGainNode: null, backingGainNode: null,
             pinkNoiseNode: null,
@@ -476,6 +477,44 @@
  touch playback state and must not fire the "ended -> next track" logic, hence the live guard. */
             bindMediaEvents(el) {
                 const live = () => this.audioEl === el;
+                const record = eventName => {
+                    try {
+                        const raw = el.currentSrc || el.src || '';
+                        let sourceOrigin = '', sourceExtension = '';
+                        try {
+                            const u = new URL(raw, window.location.href);
+                            sourceOrigin = u.origin;
+                            sourceExtension = (u.pathname.split('.').pop() || '').toLowerCase().slice(0, 8);
+                        } catch (_) {}
+                        let bufferedEnd = 0;
+                        if (el.buffered && el.buffered.length) bufferedEnd = el.buffered.end(el.buffered.length - 1);
+                        const mediaError = el.error;
+                        const item = {
+                            at: Date.now(), event: eventName,
+                            sourceType: typeof state !== 'undefined' && state ? state.sourceType : 'unknown',
+                            sourceOrigin, sourceExtension,
+                            mediaErrorCode: mediaError ? mediaError.code : 0,
+                            mediaErrorMessage: mediaError ? String(mediaError.message || '') : '',
+                            networkState: el.networkState, readyState: el.readyState,
+                            paused: el.paused, ended: el.ended,
+                            currentTime: Number.isFinite(el.currentTime) ? el.currentTime : 0,
+                            duration: Number.isFinite(el.duration) ? el.duration : null,
+                            bufferedEnd,
+                            audioContextState: this.ctx ? this.ctx.state : 'unavailable'
+                        };
+                        this.mediaDiagnostics.push(item);
+                        if (this.mediaDiagnostics.length > 80) this.mediaDiagnostics.shift();
+                        const engine = this;
+                        window.HANAC_AUDIO_DIAGNOSTICS = {
+                            snapshot: () => engine.mediaDiagnostics.map(x => ({ ...x })),
+                            clear: () => { engine.mediaDiagnostics.length = 0; }
+                        };
+                        window.dispatchEvent(new CustomEvent('hanac-audio-diagnostic', { detail: item }));
+                    } catch (_) {}
+                };
+                ['loadstart', 'loadedmetadata', 'canplay', 'playing', 'waiting', 'stalled', 'suspend', 'emptied', 'error', 'ended'].forEach(name => {
+                    el.addEventListener(name, () => record(name));
+                });
                 el.addEventListener('play', () => {
                     if (!live()) return;
                     if (!['file', 'stream'].includes(state.sourceType)) return;
