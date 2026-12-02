@@ -55,8 +55,8 @@
       var label = String(b.innerText || b.textContent || '').trim();
       return !(label || safe(function () { return b.getAttribute('aria-label') || b.getAttribute('title') || ''; }, ''));
     });
-    add('ui.button_names', 'Application & UI', 'Accessible button names', unnamed.length ? 'WARNING' : 'PASS',
-      unnamed.length ? unnamed.length + ' inspected buttons have no text, aria-label, or title.' : 'All inspected buttons have a detectable name.',
+    add('ui.button_names', 'Application & UI', 'Accessible button names', buttons.length ? (unnamed.length ? 'WARNING' : 'PASS') : 'NOT_TESTED',
+      !buttons.length ? 'No buttons were available to inspect.' : (unnamed.length ? unnamed.length + ' inspected buttons have no text, aria-label, or title.' : 'All inspected buttons have a detectable name.'),
       { inspected: buttons.length, unnamed: unnamed.length });
     var lang = safe(function () { return document.documentElement.lang || ''; }, '');
     add('ui.document_language', 'Application & UI', 'Document language', ['th', 'en', 'ja'].indexOf(lang) >= 0 ? 'PASS' : 'WARNING',
