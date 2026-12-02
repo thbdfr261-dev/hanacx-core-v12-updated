@@ -231,7 +231,7 @@
             <!-- Interactive Progress Scrubber -->
             <div class="flex items-center gap-2.5 px-0.5">
                 <span id="mini-time-cur" class="tnum micro-label w-10 text-right" style="color: var(--text-muted);">0:00</span>
-                <div id="mini-progress-track" onclick="scrubProgress(event)" class="flex-1 h-1.5 rounded-full overflow-hidden cursor-pointer relative" style="background: var(--border-strong);">
+                <div id="mini-progress-track" onpointerdown="startScrubProgress(event)" onpointermove="moveScrubProgress(event)" onpointerup="endScrubProgress(event)" onpointercancel="cancelScrubProgress()" role="slider" aria-label="ตำแหน่งเพลง" aria-valuemin="0" aria-valuemax="100" tabindex="0" class="flex-1 h-1.5 rounded-full overflow-hidden cursor-pointer relative" style="background: var(--border-strong); touch-action: none;">
                     <div id="mini-progress-fill" class="h-full rounded-full transition-all duration-100" style="width: 0%; background: var(--accent);"></div>
                 </div>
                 <span id="mini-time-dur" class="tnum micro-label w-10" style="color: var(--text-muted);">3:42</span>
