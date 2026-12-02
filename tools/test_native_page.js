@@ -135,6 +135,10 @@ const mockBridge = () => {
   ok(diag.every(x => !('sourceUrl' in x) && !('sourcePath' in x)), 'media diagnostics does not retain full source URLs or paths');
   await ev(() => window.HANAC_AUDIO_DIAGNOSTICS.clear());
   ok(await ev(() => window.HANAC_AUDIO_DIAGNOSTICS.snapshot().length === 0), 'media diagnostics can be cleared');
+  await ev(() => hxAudio.ctx.dispatchEvent(new Event('statechange')));
+  const ctxDiag = await ev(() => window.HANAC_AUDIO_DIAGNOSTICS.snapshot());
+  ok(ctxDiag.some(x => x.event === 'audio-context-statechange' && x.audioContextState === hxAudio.ctx.state),
+    'AudioContext state changes are captured independently of media-element events');
 
   ok(errs.length === 0, 'no page errors (' + errs.length + ')'); errs.slice(0, 5).forEach(e => console.log('   ' + e));
   await b.close(); console.log(fails ? fails + ' FAILED' : 'all native page tests passed'); process.exit(fails ? 1 : 0);
