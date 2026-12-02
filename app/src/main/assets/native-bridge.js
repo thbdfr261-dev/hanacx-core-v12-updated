@@ -14,6 +14,10 @@
     onEnded: null,                     // native-ui.js sets this: Kotlin calls it when a native track has played to the end
     dac: function () { return JSON.parse(B.dacInfo()); },
     status: function () { return JSON.parse(B.status()); },
+    fileMetadata: function (name, size) {
+      if (typeof B.fileMetadata !== "function") return null;
+      try { return JSON.parse(B.fileMetadata(name, size)); } catch (e) { return null; }
+    },
     auditReport: function () { return typeof B.auditReport === "function" ? JSON.parse(B.auditReport()) : null; },
     /** file: a File the user picked through the system chooser. opts: {startMs, title, artist, bitPerfect}. -> boolean */
     playFile: function (file, opts) { return H.playByName(file.name, file.size, opts); },
