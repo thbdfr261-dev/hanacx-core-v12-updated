@@ -42,7 +42,12 @@ class NativeTrackPlayer(
     @Volatile var baseMs = startMs; private set
     @Volatile var rate = 0; private set
 
-    fun halt() { stopReq = true }
+    fun halt() {
+        stopReq = true
+        // Wake decoder retry/sleep loops promptly. The decode loop checks stopReq before
+        // issuing more JNI writes; interruption is treated as an intentional stop below.
+        interrupt()
+    }
     fun seek(ms: Long) { seekToMs = ms.coerceAtLeast(0) }
     /** Queue the next file for gapless playback (null clears). Only used when its rate/channels equal the current stream. */
     fun queueNext(next: Uri?) { nextUri = next }
@@ -340,8 +345,10 @@ class NativeTrackPlayer(
                 if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outEos = true
             }
         } catch (e: Exception) {
-            Log.e("HanacDecoder", "decode failed", e)
-            host.onError(e.message ?: e.javaClass.simpleName)
+            if (!stopReq) {
+                Log.e("HanacDecoder", "decode failed", e)
+                host.onError(e.message ?: e.javaClass.simpleName)
+            }
         } finally {
             try { codec?.stop() } catch (_: Exception) {}
             try { codec?.release() } catch (_: Exception) {}

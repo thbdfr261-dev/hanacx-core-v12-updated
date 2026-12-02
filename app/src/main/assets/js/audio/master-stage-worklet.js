@@ -250,7 +250,7 @@
     try { if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', () => setTimeout(() => { tries = 0; retry(); }, 400)); } catch (_) {}
   };
   hxAudio.init = function () { const was = this.ready; baseInit(); if (!was && this.ready) { try { this._r92Setup(); } catch (e) { console.warn(e); } try { this.initAdvancedStage(); } catch (e) { console.warn(e); } } };
-  if (hxAudio.ready) hxAudio.initAdvancedStage();
+  if (hxAudio.ready) { try { hxAudio._r92Setup(); } catch (e) { console.warn('AudioContext recovery setup:', e); } hxAudio.initAdvancedStage(); }
 
   /* ---- UI: append card to Bass & Dynamics ---- */
   const baseDyn = renderProDynamicsSection;

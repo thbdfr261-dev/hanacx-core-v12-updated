@@ -89,9 +89,22 @@ public:
     // Optional notification, runs on an Oboe thread: keep it to flipping an atomic. Set before open().
     void setLostHandler(std::function<void()> h) { lostHandler_ = std::move(h); }
 
+    // Number of callbacks whose requested frame count exceeded the preallocated scratch buffer.
+    // Exposed for diagnostics; this counter never allocates or blocks.
+    uint64_t oversizedCallbackCount() const { return oversizedCallbacks_.load(std::memory_order_relaxed); }
+
     oboe::DataCallbackResult onAudioReady(oboe::AudioStream* s, void* data, int32_t frames) override {
-        const int ch = s->getChannelCount(); const int n = frames * ch;
-        if ((int)scratch_.size() < n) scratch_.resize(n);          // should not happen; capacity is preallocated
+        const int ch = s->getChannelCount();
+        if (frames <= 0 || ch <= 0 || data == nullptr) return oboe::DataCallbackResult::Continue;
+        const size_t n = (size_t)frames * (size_t)ch;
+        if (n > scratch_.size()) {
+            // Never grow a vector on Oboe's high-priority callback thread. A rare oversized burst
+            // is rendered as silence and counted; the control/diagnostic side can then investigate.
+            const size_t bytesPerSample = cfg_.intBits == 16 ? sizeof(int16_t) : sizeof(float);
+            std::memset(data, 0, n * bytesPerSample);
+            oversizedCallbacks_.fetch_add(1, std::memory_order_relaxed);
+            return oboe::DataCallbackResult::Continue;
+        }
         render_(scratch_.data(), frames, ch);
         if (cfg_.limiter) {
             const float want = limCeilReq_.load(std::memory_order_relaxed);
@@ -122,7 +135,9 @@ private:
     std::shared_ptr<oboe::AudioStream> stream_;
     TruePeakLimiter limiter_; dsp::NoiseShapedDither dither_; std::atomic<int> ditherMode_{0}; int appliedMode_ = 0; std::vector<float> scratch_;
     std::atomic<float> limCeilReq_{-1.0f}; float limCeilApplied_ = -1.0f;
-    std::atomic<bool> lost_{false}; std::function<void()> lostHandler_;
+    std::atomic<bool> lost_{false};
+    std::atomic<uint64_t> oversizedCallbacks_{0};
+    std::function<void()> lostHandler_;
 };
 
 } // namespace hanacx
