@@ -2,13 +2,16 @@ package com.hanacx.player
 
 import android.content.Context
 import android.content.Intent
+import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.util.Base64
 import android.webkit.JavascriptInterface
 import androidx.core.content.ContextCompat
 import com.hanacx.player.audio.BitPerfectRouter
 import com.hanacx.player.audio.DspPresets
 import com.hanacx.player.audio.DspSettings
 import com.hanacx.player.audio.NativeEngine
+import com.hanacx.player.audio.NativeAnalysis
 import com.hanacx.player.audio.PlaybackEngine
 import org.json.JSONArray
 import org.json.JSONObject
@@ -58,7 +61,100 @@ class HanacBridge(private val ctx: Context, private val host: Host) {
     @JavascriptInterface fun stopNative() = PlaybackEngine.stopNative()
     @JavascriptInterface fun endSession() = PlaybackEngine.endSession()
     @JavascriptInterface fun status(): String = PlaybackEngine.statusJson()
+
+    /**
+     * Reads tags for one SAF library item on demand (not during folder scans).
+     * MediaMetadataRetriever supplies common fields/artwork; the Rust parser supplies
+     * ReplayGain and embedded lyrics for supported containers. Only a bounded 512 KiB
+     * prefix is read, and no PCM/audio payload is retained.
+     */
+    @JavascriptInterface fun fileMetadata(fileName: String, size: Long): String {
+        val out = JSONObject().put("available", false)
+        val uri = PickedFiles.find(fileName, size) ?: return out.put("error", "file_not_found").toString()
+        var retriever: MediaMetadataRetriever? = null
+        try {
+            retriever = MediaMetadataRetriever()
+            retriever.setDataSource(ctx, uri)
+            fun putText(key: String, metadataKey: Int) {
+                val value = retriever?.extractMetadata(metadataKey)?.trim()
+                if (!value.isNullOrEmpty()) out.put(key, value)
+            }
+            putText("title", MediaMetadataRetriever.METADATA_KEY_TITLE)
+            putText("artist", MediaMetadataRetriever.METADATA_KEY_ARTIST)
+            putText("album", MediaMetadataRetriever.METADATA_KEY_ALBUM)
+            putText("albumArtist", MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)
+            putText("genre", MediaMetadataRetriever.METADATA_KEY_GENRE)
+            val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+            if (duration != null && duration >= 0L) out.put("durationMs", duration)
+            val picture = retriever.embeddedPicture
+            if (picture != null && picture.isNotEmpty() && picture.size <= MAX_METADATA_ART_BYTES) {
+                val mime = when {
+                    picture.size >= 8 && picture[0] == 0x89.toByte() && picture[1] == 0x50.toByte() &&
+                        picture[2] == 0x4e.toByte() && picture[3] == 0x47.toByte() -> "image/png"
+                    picture.size >= 3 && picture[0] == 0xff.toByte() && picture[1] == 0xd8.toByte() &&
+                        picture[2] == 0xff.toByte() -> "image/jpeg"
+                    else -> "image/jpeg"
+                }
+                out.put("pictureBase64", Base64.encodeToString(picture, Base64.NO_WRAP))
+                out.put("pictureMime", mime)
+            }
+        } catch (e: Exception) {
+            out.put("retrieverError", e.javaClass.simpleName)
+        } finally {
+            try { retriever?.release() } catch (_: Exception) {}
+        }
+
+        var tagParserAvailable = false
+        try {
+            tagParserAvailable = NativeAnalysis.available
+            if (tagParserAvailable) {
+                val tags = ctx.contentResolver.openInputStream(uri)?.use { stream ->
+                    val head = ByteArray(MAX_METADATA_HEAD_BYTES)
+                    var length = 0
+                    while (length < head.size) {
+                        val n = stream.read(head, length, head.size - length)
+                        if (n <= 0) break
+                        length += n
+                    }
+                    if (length > 0) NativeAnalysis.parseTags(head, length) else null
+                }
+                if (tags != null) {
+                    fun putTagText(key: String, value: String?) {
+                        if (out.optString(key).isBlank() && !value.isNullOrBlank()) out.put(key, value)
+                    }
+                    fun putTagNumber(key: String, value: Double?) {
+                        if (!out.has(key) && value != null && value.isFinite()) out.put(key, value)
+                    }
+                    putTagText("title", tags.title)
+                    putTagText("artist", tags.artist)
+                    putTagText("album", tags.album)
+                    putTagText("albumArtist", tags.albumArtist)
+                    putTagText("genre", tags.genre)
+                    putTagText("lyrics", tags.lyrics)
+                    if (!out.has("durationMs") && tags.durationMs != null) out.put("durationMs", tags.durationMs)
+                    putTagNumber("replayGainTrackDb", tags.replayGainTrackDb)
+                    putTagNumber("replayGainTrackPeak", tags.replayGainTrackPeak)
+                    putTagNumber("replayGainAlbumDb", tags.replayGainAlbumDb)
+                    putTagNumber("replayGainAlbumPeak", tags.replayGainAlbumPeak)
+                    out.put("tagsTruncated", tags.truncated)
+                }
+            }
+        } catch (e: Exception) {
+            out.put("tagReadError", e.javaClass.simpleName)
+        }
+        out.put("tagParserAvailable", tagParserAvailable)
+        out.put("available", out.has("title") || out.has("artist") || out.has("album") ||
+            out.has("durationMs") || out.has("pictureBase64") || out.has("replayGainTrackDb") ||
+            out.has("replayGainAlbumDb") || out.has("lyrics"))
+        return out.toString()
+    }
+
     @JavascriptInterface fun auditReport(): String = PlaybackEngine.auditReportJson()
+
+    companion object {
+        private const val MAX_METADATA_HEAD_BYTES = 512 * 1024
+        private const val MAX_METADATA_ART_BYTES = 512 * 1024
+    }
 
     /** Native DSP chain. `json`: see DspSettings.fromJson (or `{"preset":"warm"}`). Returns false on bad input. Applies to native playback only. */
     @JavascriptInterface fun setDsp(json: String): Boolean = try {
