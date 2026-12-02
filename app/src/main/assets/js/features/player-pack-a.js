@@ -166,11 +166,24 @@
   const rgCache = new Map();                                        // fileUrl -> info
   async function getRG(track) {
     if (rgCache.has(track.fileUrl)) return rgCache.get(track.fileUrl);
-    const out = { gain: null, albumGain: null, peak: null, albumPeak: null };
+    // Android SAF tracks can be parsed by the Rust tag reader on demand, including
+    // formats beyond the lightweight browser MP3/FLAC reader.
     try {
-      const blob = await (await fetch(track.fileUrl)).blob();
-      if (!(await readFlac(blob, out))) await readId3(blob, out);
+      if (track._nativeSaf && typeof window.hxHydrateNativeTrackMetadata === 'function')
+        window.hxHydrateNativeTrackMetadata(track);
     } catch (_) {}
+    const out = {
+      gain: Number.isFinite(track.replayGainTrackDb) ? track.replayGainTrackDb : null,
+      albumGain: Number.isFinite(track.replayGainAlbumDb) ? track.replayGainAlbumDb : null,
+      peak: Number.isFinite(track.replayGainTrackPeak) ? track.replayGainTrackPeak : null,
+      albumPeak: Number.isFinite(track.replayGainAlbumPeak) ? track.replayGainAlbumPeak : null
+    };
+    if (out.gain === null && out.albumGain === null) {
+      try {
+        const blob = await (await fetch(track.fileUrl)).blob();
+        if (!(await readFlac(blob, out))) await readId3(blob, out);
+      } catch (_) {}
+    }
     out.found = out.gain !== null || out.albumGain !== null;
     rgCache.set(track.fileUrl, out);
     return out;
