@@ -109,6 +109,8 @@ const ci = readRepoFile('.github/workflows/ci.yml');
 const irLoader = readRepoFile('app/src/main/assets/js/audio/impulse-response-loader.js');
 const mainActivity = readRepoFile('app/src/main/java/com/hanacx/player/MainActivity.kt');
 const coverWarmup = readRepoFile('app/src/main/assets/js/features/library-cover-warmup.js');
+const nativeTrackPlayer = readRepoFile('app/src/main/java/com/hanacx/player/audio/NativeTrackPlayer.kt');
+const playbackEngine = readRepoFile('app/src/main/java/com/hanacx/player/audio/PlaybackEngine.kt');
 const radioDirectory = readRepoFile('app/src/main/assets/js/features/radio-directory.js');
 const radioRecovery = readRepoFile('app/src/main/assets/js/features/radio-stream-recovery.js');
 const webAudio = readRepoFile('app/src/main/assets/js/core/hxaudio-engine.js');
@@ -143,5 +145,9 @@ assert.ok(irLoader.includes('onclick="irClear()"'), 'IR unload button must invok
 assert.ok(irLoader.includes('onpointerdown="irABDown()"'), 'IR A/B pointer handler must be invoked');
 assert.ok(mainActivity.includes('WindowCompat.setDecorFitsSystemWindows(window, false)'), 'Android host must enable edge-to-edge');
 assert.ok(coverWarmup.includes('Warm the currently selected track and its successor'), 'cover warm-up must prioritize active and next tracks');
+assert.ok(nativeTrackPlayer.includes('fun onSeekApplied(ms: Long)'), 'native decoder must expose seek completion evidence');
+assert.ok(nativeTrackPlayer.includes('host.onSeekApplied(s)'), 'native decoder must report flushed seek targets');
+assert.ok(playbackEngine.includes('native_seek_requested'), 'native seek requests must be traced');
+assert.ok(playbackEngine.includes('native_seek_applied'), 'native seek completion must be traced');
 
 console.log('PASS Full System Audit: runtime behavior plus Web/Radio/DSP/Native/Kotlin/Manifest/CI wiring');
