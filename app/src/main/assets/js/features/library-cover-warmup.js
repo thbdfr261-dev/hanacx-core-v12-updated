@@ -149,6 +149,19 @@
         var todo = songs.filter(function (track) {
           return track && track.id != null && !hasArtwork(track);
         });
+        // Warm the currently selected track and its successor before the rest of the library.
+        var activeIndex = Number(state.activeTrackIndex);
+        if (Number.isInteger(activeIndex) && activeIndex >= 0 && activeIndex < songs.length) {
+          var priority = [];
+          if (songs[activeIndex]) priority.push(songs[activeIndex]);
+          if (songs[activeIndex + 1]) priority.push(songs[activeIndex + 1]);
+          var priorityIds = new Set(priority.map(function (track) { return String(track.id); }));
+          todo.sort(function (a, b) {
+            var ai = priorityIds.has(String(a.id)) ? priority.findIndex(function (x) { return String(x.id) === String(a.id); }) : 2;
+            var bi = priorityIds.has(String(b.id)) ? priority.findIndex(function (x) { return String(x.id) === String(b.id); }) : 2;
+            return ai - bi;
+          });
+        }
         for (var i = 0; i < todo.length; i += 2) {
           await Promise.all([
             warmOne(todo[i]),
