@@ -133,14 +133,15 @@ assert.match(webAudio, /syncDsp\s*\(/, 'Web Audio DSP sync entry point must be p
 assert.match(dspBridge, /window\.HANACX_BRIDGE\s*=/, 'unified DSP bridge must be present');
 assert.match(ci, /node tools\/test_full_system_audit\.js/, 'full audit test must run in CI');
 
-assert.match(indexHtml, /id="nav-library"/, 'Home navigation must use the library tab ID');
-assert.match(indexHtml, /onclick="switchTab\\('radio'\\)" id="nav-radio"/, 'Radio navigation must target the radio tab');
-assert.doesNotMatch(indexHtml, /id="nav-home"|id="nav-explore"/, 'legacy mismatched navigation IDs must not return');
-assert.match(irLoader, /\\$\\{libHtml\\(\\)\\}/, 'IR library renderer must be invoked');
-assert.match(irLoader, /\\$\\{graphInner\\(\\)\\}/, 'IR graph renderer must be invoked');
-assert.match(irLoader, /onclick="irRestoreNow\\(\\)"/, 'IR restore button must invoke its handler');
-assert.match(irLoader, /onclick="irClear\\(\\)"/, 'IR unload button must invoke its handler');
-assert.match(irLoader, /onpointerdown="irABDown\\(\\)"/, 'IR A/B pointer handler must be invoked');
-assert.match(mainActivity, /WindowCompat\\.setDecorFitsSystemWindows\\(window, false\\)/, 'Android host must enable edge-to-edge');
-assert.match(coverWarmup, /Warm the currently selected track and its successor/, 'cover warm-up must prioritize active and next tracks');
+assert.ok(indexHtml.includes('id="nav-library"'), 'Home navigation must use the library tab ID');
+assert.ok(indexHtml.includes('onclick="switchTab(\'radio\')" id="nav-radio"'), 'Radio navigation must target the radio tab');
+assert.ok(!indexHtml.includes('id="nav-home"') && !indexHtml.includes('id="nav-explore"'), 'legacy mismatched navigation IDs must not return');
+assert.ok(irLoader.includes('${libHtml()}'), 'IR library renderer must be invoked');
+assert.ok(irLoader.includes('${graphInner()}'), 'IR graph renderer must be invoked');
+assert.ok(irLoader.includes('onclick="irRestoreNow()"'), 'IR restore button must invoke its handler');
+assert.ok(irLoader.includes('onclick="irClear()"'), 'IR unload button must invoke its handler');
+assert.ok(irLoader.includes('onpointerdown="irABDown()"'), 'IR A/B pointer handler must be invoked');
+assert.ok(mainActivity.includes('WindowCompat.setDecorFitsSystemWindows(window, false)'), 'Android host must enable edge-to-edge');
+assert.ok(coverWarmup.includes('Warm the currently selected track and its successor'), 'cover warm-up must prioritize active and next tracks');
+
 console.log('PASS Full System Audit: runtime behavior plus Web/Radio/DSP/Native/Kotlin/Manifest/CI wiring');
