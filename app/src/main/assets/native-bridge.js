@@ -11,9 +11,15 @@
   var H = window.HanacNative = {
     available: true,
     version: safe(function () { return B.version(); }, 0),
+    systemSnapshot: function () { return JSON.parse(B.systemSnapshot()); },
     onEnded: null,                     // native-ui.js sets this: Kotlin calls it when a native track has played to the end
     dac: function () { return JSON.parse(B.dacInfo()); },
     status: function () { return JSON.parse(B.status()); },
+    fileMetadata: function (name, size) {
+      if (typeof B.fileMetadata !== "function") return null;
+      try { return JSON.parse(B.fileMetadata(name, size)); } catch (e) { return null; }
+    },
+    auditReport: function () { return typeof B.auditReport === "function" ? JSON.parse(B.auditReport()) : null; },
     /** file: a File the user picked through the system chooser. opts: {startMs, title, artist, bitPerfect}. -> boolean */
     playFile: function (file, opts) { return H.playByName(file.name, file.size, opts); },
     /** Same, for a file known only by name+size (library tracks). */
@@ -93,11 +99,57 @@
     return { t: t, a: a };
   }
   function anyPlaying() { return els.some(function (e) { return !e.paused && !e.ended; }); }
+  var coverKey = '', coverTrackId = '';
+  function pushCover() {
+    if (typeof B.setCover !== 'function') return;
+    var track = safe(function () { return state.songs[state.activeTrackIndex]; }, null);
+    var id = track ? String(track.id) : '';
+    var url = track ? safe(function () { return getTrackArtwork(track) || ''; }, '') : '';
+    var key = id + '\u0000' + url;
+    if (key === coverKey) return;
+
+    var trackChanged = id !== coverTrackId;
+    coverKey = key;
+    coverTrackId = id;
+    if (trackChanged) safe(function () { B.setCover(''); });
+    if (!url) {
+      if (!trackChanged) safe(function () { B.setCover(''); });
+      return;
+    }
+
+    function fallback() {
+      if (coverKey === key && /^https:/i.test(url)) {
+        safe(function () { B.setCover('url:' + url); });
+      }
+    }
+    var img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = function () {
+      if (coverKey !== key) return;
+      try {
+        var w = img.naturalWidth, h = img.naturalHeight;
+        if (!w || !h) { fallback(); return; }
+        var scale = Math.min(1, 320 / Math.max(w, h));
+        var canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(w * scale));
+        canvas.height = Math.max(1, Math.round(h * scale));
+        var context = canvas.getContext('2d');
+        if (!context) { fallback(); return; }
+        context.drawImage(img, 0, 0, canvas.width, canvas.height);
+        B.setCover(canvas.toDataURL('image/jpeg', 0.85));
+      } catch (_) { fallback(); }
+    };
+    img.onerror = function () { if (coverKey === key) fallback(); };
+    img.src = url;
+  }
+
   function sync() {
+    pushCover();
     var m = meta(), p = anyPlaying(), k = m.t + '|' + m.a + '|' + p;
     if (k === sent) return; sent = k;
     safe(function () { B.nowPlaying(m.t, m.a, p); });
   }
+  setInterval(pushCover, 1500);
   function bind(el) {
     if (!el || el.__hxNative) return; el.__hxNative = 1; els.push(el);
     ['play', 'pause', 'ended', 'emptied', 'loadedmetadata'].forEach(function (ev) {

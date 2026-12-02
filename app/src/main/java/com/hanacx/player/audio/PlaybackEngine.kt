@@ -1,11 +1,14 @@
 package com.hanacx.player.audio
 
+import android.graphics.Bitmap
+
 import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import org.json.JSONObject
+import org.json.JSONArray
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
@@ -24,7 +27,28 @@ object PlaybackEngine {
     @Volatile var playing = false; private set
     @Volatile var title = "HANAC-X"; private set
     @Volatile var artist = ""; private set
+    @Volatile var cover: Bitmap? = null; private set
     val listeners = CopyOnWriteArrayList<() -> Unit>()
+
+    // Bounded metadata-only diagnostic trace. Never stores PCM or user file contents.
+    private val auditEvents = java.util.ArrayDeque<JSONObject>()
+    @Synchronized fun recordAudit(event: String, detail: String = "") {
+        val item = JSONObject().put("timeMs", System.currentTimeMillis()).put("event", event)
+            .put("detail", detail.take(500)).put("mode", mode.name).put("playing", playing)
+            .put("thread", Thread.currentThread().name)
+        if (auditEvents.size >= 160) auditEvents.removeFirst()
+        auditEvents.addLast(item)
+    }
+    @Synchronized fun auditReportJson(): String {
+        val events = JSONArray()
+        auditEvents.forEach { events.put(it) }
+        val snapshot = try { JSONObject(statusJson()) } catch (t: Throwable) {
+            JSONObject().put("error", t.javaClass.simpleName + ": " + (t.message ?: ""))
+        }
+        return JSONObject().put("generatedAtMs", System.currentTimeMillis())
+            .put("mode", mode.name).put("playing", playing).put("snapshot", snapshot)
+            .put("events", events).toString()
+    }
 
     private lateinit var app: Context
     private val main = Handler(Looper.getMainLooper())
@@ -51,18 +75,37 @@ object PlaybackEngine {
 
     private fun changed() { main.post { listeners.forEach { it() } } }
 
+    @Synchronized fun setCover(bitmap: Bitmap?) {
+        if (cover === bitmap) return
+        cover = bitmap
+        changed()
+    }
+
     // ---- WEB path -------------------------------------------------------------------------------------------------
     @Synchronized fun webState(t: String?, a: String?, isPlaying: Boolean) {
         if (mode == Mode.NATIVE) return               // native owns the session while it is active
-        mode = Mode.WEB; title = t?.takeIf { it.isNotBlank() } ?: "HANAC-X"; artist = a ?: ""; playing = isPlaying
+        val nextTitle = t?.takeIf { it.isNotBlank() } ?: "HANAC-X"
+        val nextArtist = a ?: ""
+        val stateChanged = mode != Mode.WEB || title != nextTitle || artist != nextArtist || playing != isPlaying
+        mode = Mode.WEB; title = nextTitle; artist = nextArtist; playing = isPlaying
+        if (stateChanged) recordAudit("web_state", "playing=" + isPlaying + " title=" + nextTitle)
         changed()
     }
 
     // ---- NATIVE path ----------------------------------------------------------------------------------------------
     @Synchronized fun playNative(uri: Uri, startMs: Long, t: String?, a: String?, bitPerfect: Boolean) {
-        stopPlayerLocked()
-        web?.cmd("pause")                              // silence the Web Audio path so two engines never play together
-        mode = Mode.NATIVE; playing = true; endedSent = false; lastError = ""; durationMs = 0
+        recordAudit("native_play_requested", "title=" + (t ?: ""))
+        if (!stopPlayerLocked()) {
+            // Never open/delete the process-wide JNI engine while its previous producer may still call nWrite().
+            playing = false
+            NativeEngine.nSetPaused(true)
+            lastError = "previous decoder did not stop; retry playback"
+            changed()
+            return
+        }
+        // Do not pause the page facade here: native-ui.js maps its pause() back to this same native player.
+        mode = Mode.NATIVE;
+        recordAudit("native_mode_entered"); playing = true; endedSent = false; lastError = ""; durationMs = 0
         currentUri = uri; gaplessCount = 0; nextTitle = ""; nextArtist = ""; lostSeen = false; srcBits = 0; decodeBits = 0; depthTruncated = false
         wantBitPerfect = bitPerfect
         title = t?.takeIf { it.isNotBlank() } ?: "HANAC-X"; artist = a ?: ""
@@ -74,7 +117,7 @@ object PlaybackEngine {
             }
             override fun openOutput(rate: Int, channels: Int) = this@PlaybackEngine.openOutput(rate, channels)
             override fun onDuration(ms: Long) { durationMs = ms }
-            override fun onError(msg: String) { lastError = msg; playing = false; changed() }
+            override fun onError(msg: String) { lastError = msg; playing = false; recordAudit("decoder_error", msg); changed() }
             override fun crossfadeMs() = xfadeMs
             override fun onGaplessTrackStarted(uri: Uri, ms: Long) {          // decoder thread: no lock taken here (playNative joins this thread)
                 currentUri = uri; durationMs = ms
@@ -125,19 +168,40 @@ object PlaybackEngine {
         routedDac = null; bitPerfectActive = false
     }
 
-    private fun stopPlayerLocked() {
-        player?.let { it.halt(); try { it.join(1500) } catch (_: InterruptedException) {} }
-        player = null
+    /**
+     * Stop the decoder before the JNI engine is closed or reused.
+     * nWrite() uses the global native engine pointer without taking the Kotlin lock,
+     * so a timed-out producer must remain referenced and must not race nClose()/nOpen().
+     */
+    private fun stopPlayerLocked(): Boolean {
+        val old = player ?: return true
+        old.halt()
+        try {
+            old.join(1500)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            lastError = "decoder shutdown interrupted"
+            return false
+        }
+        if (old.isAlive) {
+            lastError = "decoder shutdown timeout"
+            playing = false
+            NativeEngine.nSetPaused(true)
+            changed()
+            return false
+        }
+        if (player === old) player = null
+        return true
     }
 
-    @Synchronized fun pauseNative() { if (mode != Mode.NATIVE) return; playing = false; NativeEngine.nSetPaused(true); changed() }
+    @Synchronized fun pauseNative() { if (mode != Mode.NATIVE) return; recordAudit("native_pause"); playing = false; NativeEngine.nSetPaused(true); changed() }
     @Synchronized fun resumeNative() {
         if (mode != Mode.NATIVE || player == null) return
         val uri = currentUri
         if (lostSeen && uri != null) {                 // the old stream is dead: rebuild routing + stream from the position where it stopped
             playNative(uri, lostPosMs, title, artist, wantBitPerfect); return
         }
-        playing = true; NativeEngine.nSetPaused(false); schedulePoll(); changed()
+        recordAudit("native_resume"); playing = true; NativeEngine.nSetPaused(false); schedulePoll(); changed()
     }
     /** Queue [uri] to continue with no gap when the current file ends (same rate/channels only; otherwise the page advances as usual). null clears. */
     @Synchronized fun preloadNextNative(uri: Uri?, t: String?, a: String?) {
@@ -171,7 +235,14 @@ object PlaybackEngine {
     /** Ends a native session (decoder + stream + routing). Keeps WEB state untouched. */
     @Synchronized fun stopNative() {
         if (mode != Mode.NATIVE) return
-        stopPlayerLocked(); NativeEngine.nClose(); openKey = ""; releaseRouting()
+        if (!stopPlayerLocked()) {
+            // Keep the native stream and routing alive until the producer has really exited.
+            playing = false
+            NativeEngine.nSetPaused(true)
+            changed()
+            return
+        }
+        NativeEngine.nClose(); openKey = ""; releaseRouting()
         mode = Mode.IDLE; playing = false; changed()
     }
 
@@ -182,6 +253,7 @@ object PlaybackEngine {
 
     // ---- transport used by notification buttons / MediaSession / audio focus ----------------------------------------
     fun command(c: String) {
+        recordAudit("transport_command", "command=" + c)
         when (c) {
             "play" -> if (mode == Mode.NATIVE) resumeNative() else web?.cmd("play")
             "pause" -> if (mode == Mode.NATIVE) pauseNative() else web?.cmd("pause")
@@ -198,6 +270,7 @@ object PlaybackEngine {
             if (mode == Mode.NATIVE && p != null) {
                 if (!lostSeen && NativeEngine.nInfo()[6] == 1) {          // do NOT auto-reopen: after an unplug that would blast the phone speaker
                     lostSeen = true; lostPosMs = positionMs(); playing = false; lastError = "output device lost"
+                    recordAudit("native_output_device_lost", "positionMs=" + lostPosMs)
                     NativeEngine.nSetPaused(true); changed()
                 }
                 if (p.eos && NativeEngine.nBufferedFrames() == 0 && !endedSent) {
