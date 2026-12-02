@@ -171,5 +171,6 @@ assert.ok(mainActivity.includes('WindowInsetsCompat.Type.statusBars()'), 'Androi
 assert.ok(mainActivity.includes("setProperty('--hx-status-bar-inset-top'"), 'WebView must receive status-bar CSS variable');
 assert.ok(safeAreaCss.includes('var(--hx-status-bar-inset-top, 0px)'), 'header safe area must use Android inset');
 assert.ok(nativeUi.includes('Math.round(cfg.vol * 100)') && nativeUi.includes('PCM float32'), 'Native controls must explain volume percentage and Dither applicability');
+assert.ok(!nativeUi.includes('</div>' + ' + +'), 'Native volume panel must not contain invalid unary-plus concatenation');
 
 console.log('PASS Full System Audit: seek coalescing, native track switching, persistent SAF metadata, Android insets and Native UI');
