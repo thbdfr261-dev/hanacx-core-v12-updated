@@ -60,7 +60,14 @@ object PlaybackEngine {
 
     // ---- NATIVE path ----------------------------------------------------------------------------------------------
     @Synchronized fun playNative(uri: Uri, startMs: Long, t: String?, a: String?, bitPerfect: Boolean) {
-        stopPlayerLocked()
+        if (!stopPlayerLocked()) {
+            // Never open/delete the process-wide JNI engine while its previous producer may still call nWrite().
+            playing = false
+            NativeEngine.nSetPaused(true)
+            lastError = "previous decoder did not stop; retry playback"
+            changed()
+            return
+        }
         web?.cmd("pause")                              // silence the Web Audio path so two engines never play together
         mode = Mode.NATIVE; playing = true; endedSent = false; lastError = ""; durationMs = 0
         currentUri = uri; gaplessCount = 0; nextTitle = ""; nextArtist = ""; lostSeen = false; srcBits = 0; decodeBits = 0; depthTruncated = false
@@ -125,9 +132,30 @@ object PlaybackEngine {
         routedDac = null; bitPerfectActive = false
     }
 
-    private fun stopPlayerLocked() {
-        player?.let { it.halt(); try { it.join(1500) } catch (_: InterruptedException) {} }
-        player = null
+    /**
+     * Stop the decoder before the JNI engine is closed or reused.
+     * nWrite() uses the global native engine pointer without taking the Kotlin lock,
+     * so a timed-out producer must remain referenced and must not race nClose()/nOpen().
+     */
+    private fun stopPlayerLocked(): Boolean {
+        val old = player ?: return true
+        old.halt()
+        try {
+            old.join(1500)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            lastError = "decoder shutdown interrupted"
+            return false
+        }
+        if (old.isAlive) {
+            lastError = "decoder shutdown timeout"
+            playing = false
+            NativeEngine.nSetPaused(true)
+            changed()
+            return false
+        }
+        if (player === old) player = null
+        return true
     }
 
     @Synchronized fun pauseNative() { if (mode != Mode.NATIVE) return; playing = false; NativeEngine.nSetPaused(true); changed() }
@@ -171,7 +199,14 @@ object PlaybackEngine {
     /** Ends a native session (decoder + stream + routing). Keeps WEB state untouched. */
     @Synchronized fun stopNative() {
         if (mode != Mode.NATIVE) return
-        stopPlayerLocked(); NativeEngine.nClose(); openKey = ""; releaseRouting()
+        if (!stopPlayerLocked()) {
+            // Keep the native stream and routing alive until the producer has really exited.
+            playing = false
+            NativeEngine.nSetPaused(true)
+            changed()
+            return
+        }
+        NativeEngine.nClose(); openKey = ""; releaseRouting()
         mode = Mode.IDLE; playing = false; changed()
     }
 
