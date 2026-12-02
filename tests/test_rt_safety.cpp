@@ -99,6 +99,28 @@ int main() {
     tbl.GetArrayLength = fGetLen; tbl.GetPrimitiveArrayCritical = fCrit; tbl.ReleasePrimitiveArrayCritical = fRel; tbl.GetFloatArrayRegion = fGetF;
     tbl.NewIntArray = fNewI; tbl.SetIntArrayRegion = fSetI; tbl.NewFloatArray = fNewF; tbl.SetFloatArrayRegion = fSetF; envObj.functions = &tbl;
 
+    // 0a) Oversized Oboe burst: the callback must not resize/allocate on the real-time thread.
+    {
+        OboeSink sink;
+        OboeSink::Config cfg; cfg.rate = 48000; cfg.channels = 2;
+        CHECK(sink.open(cfg, [](float* out, int frames, int ch) {
+            std::fill(out, out + (size_t)frames * (size_t)ch, 0.25f);
+        }), "oversized callback test: open fake Oboe stream");
+        auto stream = oboe::fake::last().lock();
+        std::vector<unsigned char> output((size_t)5000 * 2 * sizeof(float), 0x7f);
+        hanacx_rt::reset();
+        {
+            hanacx_rt::Scope rt;
+            if (stream) sink.onAudioReady(stream.get(), output.data(), 5000);
+        }
+        const bool silent = std::all_of(output.begin(), output.end(), [](unsigned char b) { return b == 0; });
+        CHECK(stream && sink.oversizedCallbackCount() == 1 && silent && hanacx_rt::total() == 0,
+              "oversized callback: no allocation, silence fallback, count=%llu violations=%lu",
+              (unsigned long long)sink.oversizedCallbackCount(), hanacx_rt::total());
+        sink.stop();
+        hanacx_rt::reset();
+    }
+
     // 0) The detector itself must work, or "0 violations" below means nothing. Each forbidden call, inside and outside a scope.
     {
         std::mutex m; static char* volatile sink = nullptr; static void* volatile gSink = nullptr;   // volatile: the compiler may otherwise elide paired allocations
