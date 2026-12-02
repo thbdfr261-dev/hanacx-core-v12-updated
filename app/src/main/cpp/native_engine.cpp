@@ -70,7 +70,10 @@ struct Engine {
     bool rgHold = false;                 // a crossfade moves the ReplayGain from rgA to rgB (dB) itself; nSetReplayGain only stores while held (guarded by gm)
     float rgA = 0.0f, rgB = 0.0f;
     static constexpr int kVisFrames = 512;
-    float visBuf[kVisFrames * 2] = {};   // newest 512 stereo frames for the UI visualizer (seqlock)
+    // Atomic bit-pattern storage makes the UI snapshot race-free under the C++ memory model.
+    // 32-bit atomics must be lock-free because captureVis() runs on Oboe's real-time callback.
+    static_assert(std::atomic<uint32_t>::is_always_lock_free, "visualizer atomics must be lock-free");
+    std::atomic<uint32_t> visBuf[kVisFrames * 2]{};
     std::atomic<uint32_t> visSeq{0};
 
     void captureVis(const float* pcm, int frames, int ch) {
@@ -78,9 +81,22 @@ struct Engine {
         const int take = std::min(frames, kVisFrames);
         const float* src = pcm + (size_t)(frames - take) * ch;
         visSeq.fetch_add(1, std::memory_order_acq_rel);
-        if (take < kVisFrames) std::memmove(visBuf, visBuf + (size_t)take * 2, (size_t)(kVisFrames - take) * 2 * sizeof(float));
-        float* dst = visBuf + (size_t)(kVisFrames - take) * 2;
-        for (int f = 0; f < take; ++f) { dst[2 * f] = src[(size_t)f * ch]; dst[2 * f + 1] = ch > 1 ? src[(size_t)f * ch + 1] : dst[2 * f]; }
+        if (take < kVisFrames) {
+            const size_t shift = (size_t)take * 2;
+            const size_t remain = (size_t)(kVisFrames - take) * 2;
+            for (size_t i = 0; i < remain; ++i)
+                visBuf[i].store(visBuf[i + shift].load(std::memory_order_relaxed), std::memory_order_relaxed);
+        }
+        const size_t dst = (size_t)(kVisFrames - take) * 2;
+        for (int f = 0; f < take; ++f) {
+            const float left = src[(size_t)f * ch];
+            const float right = ch > 1 ? src[(size_t)f * ch + 1] : left;
+            uint32_t leftBits = 0, rightBits = 0;
+            std::memcpy(&leftBits, &left, sizeof(leftBits));
+            std::memcpy(&rightBits, &right, sizeof(rightBits));
+            visBuf[dst + (size_t)f * 2].store(leftBits, std::memory_order_relaxed);
+            visBuf[dst + (size_t)f * 2 + 1].store(rightBits, std::memory_order_relaxed);
+        }
         visSeq.fetch_add(1, std::memory_order_release);
     }
 
@@ -550,8 +566,10 @@ JNIEXPORT jfloatArray JNICALL Java_com_hanacx_player_audio_NativeEngine_nSpectru
             for (int t = 0; t < 4 && !have; ++t) {
                 const uint32_t s1 = g->visSeq.load(std::memory_order_acquire);
                 if (s1 & 1u) continue;
-                std::memcpy(local, g->visBuf, sizeof(local));
-                std::atomic_thread_fence(std::memory_order_acquire);
+                for (int i = 0; i < N * 2; ++i) {
+                    const uint32_t bits = g->visBuf[i].load(std::memory_order_relaxed);
+                    std::memcpy(&local[i], &bits, sizeof(bits));
+                }
                 have = s1 == g->visSeq.load(std::memory_order_acquire);
             }
         }
