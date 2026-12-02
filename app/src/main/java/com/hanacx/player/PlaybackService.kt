@@ -42,15 +42,21 @@ class PlaybackService : Service() {
     private val listener: () -> Unit = { refresh() }
 
     private val noisy = object : BroadcastReceiver() {            // headphones / DAC unplugged
-        override fun onReceive(c: Context?, i: Intent?) { if (PlaybackEngine.playing) PlaybackEngine.command("pause") }
+        override fun onReceive(c: Context?, i: Intent?) { PlaybackEngine.recordAudit("audio_becoming_noisy", "mode=" + PlaybackEngine.mode); if (PlaybackEngine.playing) PlaybackEngine.command("pause") }
     }
 
     private val focusCb = AudioManager.OnAudioFocusChangeListener { change ->
-        when (change) {
-            AudioManager.AUDIOFOCUS_LOSS -> { resumeOnGain = false; PlaybackEngine.command("pause"); abandonFocus() }
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> { resumeOnGain = PlaybackEngine.playing; PlaybackEngine.command("pause") }
-            AudioManager.AUDIOFOCUS_GAIN -> if (resumeOnGain) { resumeOnGain = false; PlaybackEngine.command("play") }
-            // LOSS_TRANSIENT_CAN_DUCK: the framework ducks us automatically (we do not call setWillPauseWhenDucked)
+        PlaybackEngine.recordAudit("audio_focus_callback", "change=" + change + " mode=" + PlaybackEngine.mode)
+        // The page owns focus for WEB playback. Ignore stale callbacks so they cannot pause WebView audio.
+        if (PlaybackEngine.mode == PlaybackEngine.Mode.NATIVE) {
+            when (change) {
+                AudioManager.AUDIOFOCUS_LOSS -> { resumeOnGain = false; PlaybackEngine.command("pause"); abandonFocus() }
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> { resumeOnGain = PlaybackEngine.playing; PlaybackEngine.command("pause") }
+                AudioManager.AUDIOFOCUS_GAIN -> if (resumeOnGain) { resumeOnGain = false; PlaybackEngine.command("play") }
+            }
+        } else {
+            resumeOnGain = false
+            PlaybackEngine.recordAudit("audio_focus_callback_ignored", "non-native mode")
         }
     }
 
@@ -108,7 +114,8 @@ class PlaybackService : Service() {
             .setState(st, if (e.mode == PlaybackEngine.Mode.NATIVE) e.positionMs() else PlaybackStateCompat.PLAYBACK_POSITION_UNKNOWN, 1f)
             .build())
 
-        if (e.playing) { acquireWake(); requestFocus() } else releaseWake()
+        if (e.playing) acquireWake() else releaseWake()
+        if (e.mode == PlaybackEngine.Mode.NATIVE && e.playing) requestFocus() else abandonFocus()
         nm.notify(NOTIF_ID, buildNotification())
     }
 
@@ -144,9 +151,14 @@ class PlaybackService : Service() {
         val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
             .setOnAudioFocusChangeListener(focusCb).build()
-        if (am.requestAudioFocus(req) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) focus = req
+        val result = am.requestAudioFocus(req)
+        PlaybackEngine.recordAudit("audio_focus_request", "result=" + result)
+        if (result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) focus = req
     }
-    private fun abandonFocus() { focus?.let { am.abandonAudioFocusRequest(it) }; focus = null }
+    private fun abandonFocus() {
+        if (focus != null) PlaybackEngine.recordAudit("audio_focus_abandon")
+        focus?.let { am.abandonAudioFocusRequest(it) }; focus = null
+    }
 
     private fun shutdown() {
         releaseWake(); abandonFocus()
