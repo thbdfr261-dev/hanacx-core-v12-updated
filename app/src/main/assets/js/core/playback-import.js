@@ -536,7 +536,9 @@
             // Compatibility entry point for keyboard/legacy click callers.
             startScrubProgress(e);
             endScrubProgress(e);
-        }* ----------------------------------------------------------------------
+        }
+
+/* ----------------------------------------------------------------------
  6. AUDIO PLAYBACK & LOCAL FILE IMPORT HANDLERS
  ---------------------------------------------------------------------- */
         function quickToggleReferenceAudio() {
