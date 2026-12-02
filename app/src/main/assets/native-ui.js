@@ -375,7 +375,16 @@
     var st = S.active ? (S.st || { mode: 'NATIVE', intBits: 0, rate: 0, srcRate: 0 }) : null;
     return esc(statusLines(st, cfg).join('\n')).replace(/\n/g, '<br>');
   }
-  function renderStatus() { var n = doc.getElementById('hx-native-status'); if (n) n.innerHTML = statusHtml(); }
+  function renderStatus() {
+    var n = doc.getElementById('hx-native-status');
+    if (n) n.innerHTML = statusHtml();
+    var d = doc.getElementById('hx-native-dither');
+    if (d) {
+      var st = S.active && S.st && S.st.mode === 'NATIVE' ? S.st : null;
+      d.disabled = !!(st && (!st.intBits || st.bitPerfect));
+      d.title = d.disabled ? 'เอาต์พุตปัจจุบันไม่ใช้ Dither' : 'ใช้เมื่อ Native ส่งออกเป็น integer 16/24-bit';
+    }
+  }
   function panelHtml() {
     return '<div id="hx-native-panel" class="aura-card p-5 flex flex-col gap-3">' +
       '<span class="tnum micro-label font-semibold">NATIVE PLAYBACK (Oboe) · bridge v' + H.version + '</span>' +
@@ -385,7 +394,7 @@
       'Bit-perfect (Android 14+, USB DAC, ≤2 ch) — ปิด DSP / limiter / dither / volume ซอฟต์แวร์ (แถบ Volume ปรับเสียงระบบ/DAC)</label>' +
       '<label class="hx-integration-control-label text-xs">Dither (เมื่อเอาต์พุตเป็น 16/24-bit; PCM float32 ไม่ใช้ค่านี้) <select id="hx-native-dither" class="aura-ctrl" onchange="hxNativeUI.set(\'dither\', this.value)" aria-label="Dither">' +
       ['TPDF', 'Light shaped', 'Deep shaped'].map(function (n, i) { return '<option value="' + i + '"' + (cfg.dither === i ? ' selected' : '') + '>' + n + '</option>'; }).join('') + '</select></label>' +
-      '<div class="flex items-center justify-between gap-2 text-xs"><span id="hx-native-vol-lbl">Volume (ซอฟต์แวร์) · ' + Math.round(cfg.vol * 100) + '%</span><button type="button" class="aura-ctrl px-2 py-1" onclick="hxNativeUI.set(\'vol\', 1)">100%</button></div>' +
+      '<div class=\"text-xs\"><span id=\"hx-native-vol-lbl\">Volume (ซอฟต์แวร์) · ' + Math.round(cfg.vol * 100) + '%</span></div>' + +
       '<label class="hx-integration-control-label text-xs"><input id="hx-native-vol" type="range" min="0" max="1" step="0.01" value="' + cfg.vol + '" oninput="hxNativeUI.set(\'vol\', this.value)" aria-label="Native volume"></label>' +
       '<div id="hx-native-status" class="text-xs" style="color:var(--text-secondary)">' + statusHtml() + '</div>' +
       '<p class="micro-label" style="color:var(--text-secondary)">' + esc(UNMAPPED) + '</p></div>';

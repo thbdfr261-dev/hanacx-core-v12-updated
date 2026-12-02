@@ -164,6 +164,6 @@ assert.ok(coverWarmup.includes('trackMeta_'), 'SAF metadata must persist by stab
 assert.ok(mainActivity.includes('WindowInsetsCompat.Type.statusBars()'), 'Android status-bar inset must be captured');
 assert.ok(mainActivity.includes("setProperty('--hx-status-bar-inset-top'"), 'WebView must receive status-bar CSS variable');
 assert.ok(safeAreaCss.includes('var(--hx-status-bar-inset-top, 0px)'), 'header safe area must use Android inset');
-assert.ok(nativeUi.includes('100%') && nativeUi.includes('PCM float32'), 'Native controls must explain volume percentage and Dither applicability');
+assert.ok(nativeUi.includes('Math.round(cfg.vol * 100)') && nativeUi.includes('PCM float32'), 'Native controls must explain volume percentage and Dither applicability');
 
 console.log('PASS Full System Audit: seek coalescing, native track switching, persistent SAF metadata, Android insets and Native UI');
