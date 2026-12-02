@@ -27,7 +27,7 @@ function fixture(options) {
     getElementById: function (id) { return elements[id] || null; },
     querySelectorAll: function (selector) {
       if (selector === '#main-nav button') return [
-        { id: 'nav-home' }, { id: 'nav-explore' }, { id: 'nav-dsp' }, { id: 'nav-settings' }
+        { id: 'nav-library' }, { id: 'nav-radio' }, { id: 'nav-dsp' }, { id: 'nav-settings' }
       ];
       return [];
     },
