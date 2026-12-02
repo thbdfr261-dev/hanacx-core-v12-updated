@@ -80,6 +80,7 @@ assert.equal(report.coverage.length, 10);
 assert.equal(report.checks.find(x => x.id === 'playback.web_media').status, 'PASS');
 assert.equal(report.checks.find(x => x.id === 'android.snapshot').status, 'PASS');
 assert.equal(report.checks.find(x => x.id === 'security.backup').status, 'PASS');
+assert.ok(Array.isArray(report.appRuntime.mediaDiagnostics), 'audit must include bounded media seek diagnostics');
 assert.equal(report.checks.find(x => x.id === 'security.cleartext').status, 'WARNING');
 assert.equal(report.checks.find(x => x.id === 'build.provenance').status, 'NOT_TESTED');
 assert.equal(f.storage.writes, 0, 'audit must not write settings');
@@ -116,6 +117,7 @@ const radioRecovery = readRepoFile('app/src/main/assets/js/features/radio-stream
 const webAudio = readRepoFile('app/src/main/assets/js/core/hxaudio-engine.js');
 const dspBridge = readRepoFile('app/src/main/assets/js/core/engine-sound-lab-bridge.js');
 const playbackImport = readRepoFile('app/src/main/assets/js/core/playback-import.js');
+const libraryJs = readRepoFile('app/src/main/assets/js/core/tab-library.js');
 const folder = readRepoFile('app/src/main/assets/js/features/folder-scan-lyrics-import.js');
 const nativeUi = readRepoFile('app/src/main/assets/native-ui.js');
 const safeAreaCss = readRepoFile('app/src/main/assets/css/layering-safe-area.css');
@@ -155,6 +157,10 @@ assert.ok(playbackEngine.includes('native_seek_requested'), 'native seek request
 assert.ok(playbackEngine.includes('native_seek_applied'), 'native seek completion must be traced');
 assert.match(playbackEngine, /postDelayed\(nativeSeekCommit, 150L\)/, 'Native seek requests must be coalesced');
 assert.ok(playbackImport.includes('if (!hxAudio.nativeActive) hxAudio.stopGenerators();'), 'track switch must not pause active Native facade');
+assert.ok(libraryJs.includes("(state.sourceType === 'file' || state.sourceType === 'synth')"), 'library playing state must exclude radio streams');
+assert.ok(webAudio.includes("'seeking', 'seeked'"), 'Web Audio diagnostics must trace seek lifecycle');
+assert.ok(webAudio.includes('bufferedRanges, seekableRanges'), 'Web Audio diagnostics must expose bounded buffer ranges');
+assert.ok(webAudio.includes('resumeAfterSeek') && webAudio.includes('seek_resume_rejected'), 'Web playback must attempt intent-preserving recovery after seek');
 assert.ok(playbackImport.includes("durEl.textContent = '…'"), 'local file without duration must show loading, not LIVE');
 assert.ok(folder.includes('basePlayTrack(idx);') && folder.indexOf('basePlayTrack(idx);') < folder.indexOf('hxHydrateNativeTrackMetadata(t)'), 'SAF tag warm-up must run after playback starts');
 assert.ok(!folder.includes('bridge.fileMetadata(track.fileName, track.fileSize)'), 'play action must not synchronously read Android metadata');
