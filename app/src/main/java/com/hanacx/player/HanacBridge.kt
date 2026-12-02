@@ -26,7 +26,7 @@ class HanacBridge(private val ctx: Context, private val host: Host) {
         fun libraryChanged(count: Int)         // a scan finished (-1 = failed)
     }
 
-    @JavascriptInterface fun version(): Int = 5   // v5 adds persistent SAF library folders; v4 adds native crossfade; v3 adds gapless queue, ReplayGain, speed, and spectrum
+    @JavascriptInterface fun version(): Int = 6   // v5 adds persistent SAF library folders; v4 adds native crossfade; v3 adds gapless queue, ReplayGain, speed, and spectrum
 
     /** Web-audio path: mirrors page playback so the foreground service keeps the app alive. */
     @JavascriptInterface fun nowPlaying(title: String?, artist: String?, playing: Boolean) {
@@ -58,6 +58,7 @@ class HanacBridge(private val ctx: Context, private val host: Host) {
     @JavascriptInterface fun stopNative() = PlaybackEngine.stopNative()
     @JavascriptInterface fun endSession() = PlaybackEngine.endSession()
     @JavascriptInterface fun status(): String = PlaybackEngine.statusJson()
+    @JavascriptInterface fun auditReport(): String = PlaybackEngine.auditReportJson()
 
     /** Native DSP chain. `json`: see DspSettings.fromJson (or `{"preset":"warm"}`). Returns false on bad input. Applies to native playback only. */
     @JavascriptInterface fun setDsp(json: String): Boolean = try {
