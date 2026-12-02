@@ -322,6 +322,25 @@ int main() {
           CHECK(std::fabs(got - wantFrames) <= 4.0, "EOS drain: %.0f frames played, converted length of the accepted input is %.1f (v11 lost up to ~1000)", got, wantFrames);
           J(nClose)(env, nullptr); }
     }
+    // 10) Spectrum snapshot races the Oboe writer by design; TSan must see no non-atomic shared access.
+    {
+        dev.nativeRate = 48000; dev.clear(); dev.clearRates();
+        CHECK(J(nOpen)(env, nullptr, 48000, 2, 0, 0, JNI_FALSE, JNI_FALSE) == JNI_TRUE,
+              "spectrum concurrency: open engine");
+        J(nSetPaused)(env, nullptr, JNI_FALSE);
+        FArr input; input.f = sine(48000, 2, 440.0, 48000.0, 0.2);
+        const int accepted = J(nWrite)(env, nullptr, (jfloatArray)&input, 0, 48000);
+        CHECK(accepted > 0, "spectrum concurrency: feed PCM (%d frames)", accepted);
+        int snapshots = 0;
+        for (int i = 0; i < 250; ++i) {
+            jfloatArray spectrum = J(nSpectrum)(env, nullptr);
+            if (spectrum) { ++snapshots; delete (FArr*)spectrum; }
+            sleepMs(1);
+        }
+        CHECK(snapshots == 250, "spectrum concurrency: %d snapshots while callback is writing", snapshots);
+        J(nClose)(env, nullptr);
+    }
+
     std::printf(fails ? "\n%d FAILED\n" : "\nALL PASSED\n", fails);
     return fails ? 1 : 0;
 }
