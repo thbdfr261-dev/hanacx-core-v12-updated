@@ -555,7 +555,12 @@
                     if (!['file', 'stream'].includes(state.sourceType)) return;
                     // Preserve the user's play intent if WebView transiently pauses while seeking.
                     // Explicit UI pause sets state.isPlaying=false before this event and cancels recovery.
-                    if (resumeAfterSeek && el.seeking && state.isPlaying) return;
+                    if (resumeAfterSeek && state.isPlaying) {
+                        // Some WebView builds dispatch pause after seeked; keep play intent until
+                        // the new position is ready, then explicitly resume once.
+                        resumeIfNeeded();
+                        return;
+                    }
                     resumeAfterSeek = false;
                     state.isPlaying = false;
                     syncPlaybackControlState();
