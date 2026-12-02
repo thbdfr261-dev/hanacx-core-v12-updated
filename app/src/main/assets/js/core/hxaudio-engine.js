@@ -367,6 +367,47 @@
                 this.initSineSweep();
 
                 this.ready = true;
+                // Record AudioContext interruptions independently of media-element events.
+                // A suspended context can silence both local files and Radio while the
+                // HTMLMediaElement continues advancing; keep diagnostics privacy-conscious.
+                this.ctx.addEventListener('statechange', () => {
+                    try {
+                        const el = this.audioEl;
+                        const raw = el ? (el.currentSrc || el.src || '') : '';
+                        let sourceOrigin = '', sourceExtension = '';
+                        try {
+                            const u = new URL(raw, window.location.href);
+                            sourceOrigin = u.origin;
+                            sourceExtension = (u.pathname.split('.').pop() || '').toLowerCase().slice(0, 8);
+                        } catch (_) {}
+                        let bufferedEnd = 0;
+                        if (el && el.buffered && el.buffered.length) bufferedEnd = el.buffered.end(el.buffered.length - 1);
+                        const mediaError = el && el.error;
+                        const item = {
+                            at: Date.now(), event: 'audio-context-statechange',
+                            sourceType: typeof state !== 'undefined' && state ? state.sourceType : 'unknown',
+                            sourceOrigin, sourceExtension,
+                            mediaErrorCode: mediaError ? mediaError.code : 0,
+                            mediaErrorMessage: mediaError ? String(mediaError.message || '') : '',
+                            networkState: el ? el.networkState : -1,
+                            readyState: el ? el.readyState : -1,
+                            paused: el ? el.paused : true,
+                            ended: el ? el.ended : false,
+                            currentTime: el && Number.isFinite(el.currentTime) ? el.currentTime : 0,
+                            duration: el && Number.isFinite(el.duration) ? el.duration : null,
+                            bufferedEnd,
+                            audioContextState: this.ctx ? this.ctx.state : 'unavailable'
+                        };
+                        this.mediaDiagnostics.push(item);
+                        if (this.mediaDiagnostics.length > 80) this.mediaDiagnostics.shift();
+                        const engine = this;
+                        window.HANAC_AUDIO_DIAGNOSTICS = {
+                            snapshot: () => engine.mediaDiagnostics.map(x => ({ ...x })),
+                            clear: () => { engine.mediaDiagnostics.length = 0; }
+                        };
+                        window.dispatchEvent(new CustomEvent('hanac-audio-diagnostic', { detail: item }));
+                    } catch (_) {}
+                });
                 this.syncDsp();
                 this.applyStemMix();
             },
