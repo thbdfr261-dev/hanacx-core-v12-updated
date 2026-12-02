@@ -2,6 +2,8 @@ package com.hanacx.player
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.util.Base64
@@ -15,6 +17,10 @@ import com.hanacx.player.audio.NativeAnalysis
 import com.hanacx.player.audio.PlaybackEngine
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Exposed to the page as `HanacBridge` (see assets/native-bridge.js, which wraps it as `window.HanacNative`).
@@ -23,19 +29,109 @@ import org.json.JSONObject
  */
 class HanacBridge(private val ctx: Context, private val host: Host) {
 
+    private val coverGeneration = AtomicInteger()
+
     /** Things only the Activity can do. */
     interface Host {
         fun pickFolder()                       // launch ACTION_OPEN_DOCUMENT_TREE
         fun libraryChanged(count: Int)         // a scan finished (-1 = failed)
     }
 
-    @JavascriptInterface fun version(): Int = 6   // v5 adds persistent SAF library folders; v4 adds native crossfade; v3 adds gapless queue, ReplayGain, speed, and spectrum
+    @JavascriptInterface fun version(): Int = 7   // v7 adds bounded notification / MediaSession cover delivery
 
     /** Web-audio path: mirrors page playback so the foreground service keeps the app alive. */
     @JavascriptInterface fun nowPlaying(title: String?, artist: String?, playing: Boolean) {
         val wasIdle = PlaybackEngine.mode == PlaybackEngine.Mode.IDLE
         PlaybackEngine.webState(title, artist, playing)
         if (playing || !wasIdle) startService()
+    }
+
+    /** Accepts a resized data URI or an HTTPS image URL from the WebView. Image work never runs on the bridge thread. */
+    @JavascriptInterface fun setCover(data: String?) {
+        val generation = coverGeneration.incrementAndGet()
+        if (data.isNullOrBlank()) {
+            PlaybackEngine.setCover(null)
+            return
+        }
+        if (data.length > MAX_COVER_BASE64_CHARS) return
+
+        Thread({
+            val bitmap = try {
+                val bytes = if (data.startsWith("url:")) {
+                    downloadHttpsImage(data.removePrefix("url:"))
+                } else {
+                    val encoded = data.substringAfter("base64,", "")
+                    if (encoded.isBlank() || encoded.length > MAX_COVER_BASE64_CHARS) null
+                    else Base64.decode(encoded, Base64.DEFAULT)
+                }
+                if (bytes != null && bytes.isNotEmpty() && bytes.size <= MAX_COVER_BYTES) decodeScaled(bytes, 512)
+                else null
+            } catch (_: Throwable) { null }
+
+            if (generation == coverGeneration.get() && bitmap != null) PlaybackEngine.setCover(bitmap)
+        }, "hx-cover-load").apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    private fun downloadHttpsImage(rawUrl: String): ByteArray? {
+        var current = try { URL(rawUrl) } catch (_: Exception) { return null }
+        for (hop in 0..3) {
+            if (!current.protocol.equals("https", ignoreCase = true)) return null
+            val connection = try { current.openConnection() as? HttpURLConnection ?: return null }
+                catch (_: Exception) { return null }
+            try {
+                connection.instanceFollowRedirects = false
+                connection.connectTimeout = 5000
+                connection.readTimeout = 5000
+                connection.useCaches = false
+                connection.requestMethod = "GET"
+                connection.setRequestProperty("Accept", "image/*")
+                val code = connection.responseCode
+                if (code in 300..399) {
+                    val location = connection.getHeaderField("Location") ?: return null
+                    current = try { URL(current, location) } catch (_: Exception) { return null }
+                    continue
+                }
+                if (code !in 200..299) return null
+                val type = connection.contentType?.substringBefore(';')?.trim()?.lowercase()
+                if (!type.isNullOrEmpty() && !type.startsWith("image/")) return null
+                if (connection.contentLengthLong > MAX_COVER_BYTES) return null
+
+                val output = ByteArrayOutputStream()
+                connection.inputStream.use { input ->
+                    val buffer = ByteArray(8192)
+                    var total = 0
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        if (total > MAX_COVER_BYTES) return null
+                        output.write(buffer, 0, count)
+                    }
+                }
+                return output.toByteArray().takeIf { it.isNotEmpty() }
+            } catch (_: Throwable) {
+                return null
+            } finally {
+                connection.disconnect()
+            }
+        }
+        return null
+    }
+
+    private fun decodeScaled(bytes: ByteArray, maxEdge: Int): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (maxOf(bounds.outWidth / sample, bounds.outHeight / sample) > maxEdge && sample < 128) sample *= 2
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
     }
 
     /** Native path: decode + Oboe. Returns false when the file was not picked through the chooser (unknown Uri). */
@@ -155,6 +251,8 @@ class HanacBridge(private val ctx: Context, private val host: Host) {
     companion object {
         private const val MAX_METADATA_HEAD_BYTES = 512 * 1024
         private const val MAX_METADATA_ART_BYTES = 512 * 1024
+        private const val MAX_COVER_BYTES = 4 * 1024 * 1024
+        private const val MAX_COVER_BASE64_CHARS = MAX_COVER_BYTES * 4 / 3 + 256
     }
 
     /** Native DSP chain. `json`: see DspSettings.fromJson (or `{"preset":"warm"}`). Returns false on bad input. Applies to native playback only. */

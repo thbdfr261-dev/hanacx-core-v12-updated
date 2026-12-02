@@ -105,6 +105,10 @@ class PlaybackService : Service() {
             .putString(MediaMetadataCompat.METADATA_KEY_TITLE, e.title)
             .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, e.artist)
             .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, if (e.mode == PlaybackEngine.Mode.NATIVE) e.durationMs() else -1L)
+            .apply { e.cover?.let { bitmap ->
+                putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, bitmap)
+                putBitmap(MediaMetadataCompat.METADATA_KEY_ART, bitmap)
+            } }
             .build())
         val st = if (e.playing) PlaybackStateCompat.STATE_PLAYING else PlaybackStateCompat.STATE_PAUSED
         session.setPlaybackState(PlaybackStateCompat.Builder()
@@ -129,7 +133,7 @@ class PlaybackService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_music)
-            .setContentTitle(e.title).setContentText(e.artist.ifBlank { getString(R.string.app_name) })
+            .setContentTitle(e.title).setContentText(e.artist.ifBlank { getString(R.string.app_name) }).setLargeIcon(e.cover)
             .setContentIntent(open).setOnlyAlertOnce(true).setOngoing(true).setShowWhen(false)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC).setCategory(NotificationCompat.CATEGORY_TRANSPORT)
             .addAction(act(android.R.drawable.ic_media_previous, "Previous", "prev", 1))

@@ -1,5 +1,7 @@
 package com.hanacx.player.audio
 
+import android.graphics.Bitmap
+
 import android.content.Context
 import android.net.Uri
 import android.os.Build
@@ -25,6 +27,7 @@ object PlaybackEngine {
     @Volatile var playing = false; private set
     @Volatile var title = "HANAC-X"; private set
     @Volatile var artist = ""; private set
+    @Volatile var cover: Bitmap? = null; private set
     val listeners = CopyOnWriteArrayList<() -> Unit>()
 
     // Bounded metadata-only diagnostic trace. Never stores PCM or user file contents.
@@ -71,6 +74,12 @@ object PlaybackEngine {
     fun init(ctx: Context) { if (!::app.isInitialized) app = ctx.applicationContext }
 
     private fun changed() { main.post { listeners.forEach { it() } } }
+
+    @Synchronized fun setCover(bitmap: Bitmap?) {
+        if (cover === bitmap) return
+        cover = bitmap
+        changed()
+    }
 
     // ---- WEB path -------------------------------------------------------------------------------------------------
     @Synchronized fun webState(t: String?, a: String?, isPlaying: Boolean) {
