@@ -95,4 +95,39 @@ const errorReport = f.context.window.hxRunFullSystemAudit();
 assert.equal(errorReport.checks.find(x => x.id === 'stability.runtime_errors').status, 'WARNING');
 assert.match(errorReport.checks.find(x => x.id === 'stability.runtime_errors').detail, /1 uncaught/);
 
-console.log('PASS Full System Audit: 10 modules, >=30 checks, honest NOT_TESTED, Android metadata, read-only behavior, runtime error monitoring');
+// Static cross-layer wiring checks: these run in CI, not inside the installed APK.
+const root = path.resolve(__dirname, '..');
+function readRepoFile(relative) {
+  return fs.readFileSync(path.join(root, relative), 'utf8');
+}
+const indexHtml = readRepoFile('app/src/main/assets/index.html');
+const settingsJs = readRepoFile('app/src/main/assets/js/core/tab-settings.js');
+const nativeBridgeJs = readRepoFile('app/src/main/assets/native-bridge.js');
+const bridgeKt = readRepoFile('app/src/main/java/com/hanacx/player/HanacBridge.kt');
+const manifest = readRepoFile('app/src/main/AndroidManifest.xml');
+const ci = readRepoFile('.github/workflows/ci.yml');
+const radioDirectory = readRepoFile('app/src/main/assets/js/features/radio-directory.js');
+const radioRecovery = readRepoFile('app/src/main/assets/js/features/radio-stream-recovery.js');
+const webAudio = readRepoFile('app/src/main/assets/js/core/hxaudio-engine.js');
+const dspBridge = readRepoFile('app/src/main/assets/js/core/engine-sound-lab-bridge.js');
+
+const nativeUiAt = indexHtml.indexOf('<script src="native-ui.js"></script>');
+const auditAt = indexHtml.indexOf('<script src="js/features/full-system-audit.js"></script>');
+assert.ok(nativeUiAt >= 0 && auditAt > nativeUiAt, 'audit module must load after native bridge/UI scripts');
+assert.match(settingsJs, /hxRunFullSystemAudit\(\)/, 'Settings must call the full audit entry point');
+assert.match(settingsJs, /hxCopyFullSystemAudit\(\)/, 'Settings must expose JSON copy');
+assert.match(nativeBridgeJs, /systemSnapshot:\s*function\s*\(\)\s*\{\s*return JSON\.parse\(B\.systemSnapshot\(\)\);\s*\}/,
+  'JavaScript wrapper must expose Android systemSnapshot');
+assert.match(bridgeKt, /@JavascriptInterface\s+fun version\(\): Int = 8/, 'Kotlin bridge version must match v8');
+assert.match(bridgeKt, /@JavascriptInterface\s+fun systemSnapshot\(\): String/, 'Kotlin must implement systemSnapshot');
+assert.match(bridgeKt, /FLAG_USES_CLEARTEXT_TRAFFIC/, 'Android snapshot must report cleartext policy');
+assert.match(manifest, /android:allowBackup="false"/, 'manifest backup policy must remain explicit');
+assert.match(manifest, /android:usesCleartextTraffic="true"/, 'manifest cleartext exception must be visible to audit');
+assert.match(manifest, /FOREGROUND_SERVICE_MEDIA_PLAYBACK/, 'media playback foreground permission must remain declared');
+assert.match(radioDirectory, /window\.playRadioStation\s*=/, 'Radio playback handler must be present');
+assert.match(radioRecovery, /window\.AURA_RADIO\s*=/, 'Radio stream recovery export must be present');
+assert.match(webAudio, /syncDsp\s*\(/, 'Web Audio DSP sync entry point must be present');
+assert.match(dspBridge, /window\.HANACX_BRIDGE\s*=/, 'unified DSP bridge must be present');
+assert.match(ci, /node tools\/test_full_system_audit\.js/, 'full audit test must run in CI');
+
+console.log('PASS Full System Audit: runtime behavior plus Web/Radio/DSP/Native/Kotlin/Manifest/CI wiring');
