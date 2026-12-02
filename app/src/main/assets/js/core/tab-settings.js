@@ -274,10 +274,26 @@
             add('Web Audio context',ctx?(ctx.state==='running'||ctx.state==='suspended'?'PASS':'NEEDS FIX'):'NOT TESTED',ctx?'state='+ctx.state+', rate='+ctx.sampleRate:'hxAudio.ctx unavailable');
             add('HTML / native facade',audio?'PASS':'NOT TESTED',audio?'paused='+!!audio.paused+', time='+Number(audio.currentTime||0).toFixed(2):'hxAudio.audioEl unavailable');
             add('Native bridge',native&&native.available?'PASS':'NOT TESTED',native?'bridge version='+native.version:'HanacNative unavailable');
-            if(native&&typeof native.status==='function'){try{ns=native.status();add('Native playback state','PASS','mode='+ns.mode+', playing='+ns.playing+', error='+(ns.error||'none'));}catch(x){add('Native playback state','NEEDS FIX',String(x));}}else add('Native playback state','NOT TESTED','status API unavailable');
-            if(native&&typeof native.auditReport==='function'){try{nr=native.auditReport();add('Android event trace',nr?'PASS':'NOT TESTED',nr?((nr.events||[]).length)+' events':'no report');}catch(x){add('Android event trace','NEEDS FIX',String(x));}}else add('Android event trace','NOT TESTED','Requires APK bridge v6');
+            if(native&&typeof native.status==='function'){
+                try{
+                    ns=native.status();
+                    if(ns.mode==='NATIVE'){
+                        add('Native playback state',ns.error?'NEEDS FIX':'PASS','mode=NATIVE, playing='+!!ns.playing+', error='+(ns.error||'none'));
+                    }else{
+                        add('Native playback state','NOT TESTED','Native path inactive; current mode='+ns.mode);
+                    }
+                }catch(x){add('Native playback state','NEEDS FIX',String(x));}
+            }else add('Native playback state','NOT TESTED','status API unavailable');
+            if(native&&typeof native.auditReport==='function'){
+                try{
+                    nr=native.auditReport();
+                    var eventCount=nr&&Array.isArray(nr.events)?nr.events.length:0;
+                    add('Android event trace',eventCount>0?'PASS':'NOT TESTED',eventCount>0?eventCount+' events':'0 events — no Android events captured in this session');
+                }catch(x){add('Android event trace','NEEDS FIX',String(x));}
+            }else add('Android event trace','NOT TESTED','Requires APK bridge v6');
             var failed=checks.filter(function(x){return x.status==='NEEDS FIX';}).length, tested=checks.filter(function(x){return x.status!=='NOT TESTED';}).length;
-            var overall=failed?'NEEDS FIX':(tested?'PARTIAL — some layers not observable':'NOT TESTED');
+            var notTested=checks.filter(function(x){return x.status==='NOT TESTED';}).length;
+            var overall=failed?'NEEDS FIX':(notTested?'PARTIAL — some layers not observable':'PASS');
             var report={product:'HANAC-X Audio System Intelligence Audit',generatedAt:new Date().toISOString(),overall:overall,checks:checks,webRuntime:{url:location.href,visibility:document.visibilityState,userAgent:navigator.userAgent,audio:audio?{paused:!!audio.paused,ended:!!audio.ended,currentTime:Number(audio.currentTime||0),readyState:audio.readyState,networkState:audio.networkState}:null,audioContext:ctx?{state:ctx.state,sampleRate:ctx.sampleRate}:null},nativeStatus:ns,androidTrace:nr,limitations:['Runtime-only inspection; APK cannot read all packaged source files.','No raw PCM/audio is recorded.','PASS means observable API/state, not proof of audible output or device-level quality.']};
             window.__HX_AUDIO_AUDIT_REPORT=report;
             var esc=function(v){return String(v).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});};
