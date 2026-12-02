@@ -394,7 +394,7 @@
       'Bit-perfect (Android 14+, USB DAC, ≤2 ch) — ปิด DSP / limiter / dither / volume ซอฟต์แวร์ (แถบ Volume ปรับเสียงระบบ/DAC)</label>' +
       '<label class="hx-integration-control-label text-xs">Dither (เมื่อเอาต์พุตเป็น 16/24-bit; PCM float32 ไม่ใช้ค่านี้) <select id="hx-native-dither" class="aura-ctrl" onchange="hxNativeUI.set(\'dither\', this.value)" aria-label="Dither">' +
       ['TPDF', 'Light shaped', 'Deep shaped'].map(function (n, i) { return '<option value="' + i + '"' + (cfg.dither === i ? ' selected' : '') + '>' + n + '</option>'; }).join('') + '</select></label>' +
-      '<div class=\"text-xs\"><span id=\"hx-native-vol-lbl\">Volume (ซอฟต์แวร์) · ' + Math.round(cfg.vol * 100) + '%</span></div>' + +
+      '<div class=\"text-xs\"><span id=\"hx-native-vol-lbl\">Volume (ซอฟต์แวร์) · ' + Math.round(cfg.vol * 100) + '%</span></div>' +
       '<label class="hx-integration-control-label text-xs"><input id="hx-native-vol" type="range" min="0" max="1" step="0.01" value="' + cfg.vol + '" oninput="hxNativeUI.set(\'vol\', this.value)" aria-label="Native volume"></label>' +
       '<div id="hx-native-status" class="text-xs" style="color:var(--text-secondary)">' + statusHtml() + '</div>' +
       '<p class="micro-label" style="color:var(--text-secondary)">' + esc(UNMAPPED) + '</p></div>';
