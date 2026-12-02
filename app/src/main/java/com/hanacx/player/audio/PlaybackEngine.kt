@@ -70,6 +70,24 @@ object PlaybackEngine {
     @Volatile private var gaplessCount = 0
     @Volatile private var xfadeMs = 0       // native crossfade length (0 = off), set by the page via HanacBridge.setCrossfade
     private var depthTruncated = false// decoder handed us fewer bits than the file has -> never call that bit-perfect
+    // Coalesce rapid pointer/media-session seek requests before flushing MediaCodec and the native ring.
+    private var pendingNativeSeekMs: Long? = null
+    private val nativeSeekCommit = Runnable {
+        synchronized(this@PlaybackEngine) {
+            val target = pendingNativeSeekMs
+            pendingNativeSeekMs = null
+            if (target != null && mode == Mode.NATIVE && player != null) {
+                endedSent = false
+                recordAudit("native_seek_requested", "targetMs=" + target)
+                player?.seek(target)
+                schedulePoll()
+            }
+        }
+    }
+    private fun cancelPendingNativeSeekLocked() {
+        main.removeCallbacks(nativeSeekCommit)
+        pendingNativeSeekMs = null
+    }
 
     fun init(ctx: Context) { if (!::app.isInitialized) app = ctx.applicationContext }
 
@@ -94,6 +112,7 @@ object PlaybackEngine {
 
     // ---- NATIVE path ----------------------------------------------------------------------------------------------
     @Synchronized fun playNative(uri: Uri, startMs: Long, t: String?, a: String?, bitPerfect: Boolean) {
+        cancelPendingNativeSeekLocked()
         recordAudit("native_play_requested", "title=" + (t ?: ""))
         if (!stopPlayerLocked()) {
             // Never open/delete the process-wide JNI engine while its previous producer may still call nWrite().
@@ -231,11 +250,17 @@ object PlaybackEngine {
         val am = audioManager(); val max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
         if (max > 0) am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC).toFloat() / max else -1f
     } catch (_: Throwable) { -1f }
-    @Synchronized fun seekNative(ms: Long) { if (mode == Mode.NATIVE) { val target = ms.coerceAtLeast(0); recordAudit("native_seek_requested", "targetMs=" + target); endedSent = false; player?.seek(target); if (playing) schedulePoll() } }   // a seek after the end re-arms the end detection
+    @Synchronized fun seekNative(ms: Long) {
+        if (mode != Mode.NATIVE || player == null) return
+        pendingNativeSeekMs = ms.coerceAtLeast(0)
+        main.removeCallbacks(nativeSeekCommit)
+        main.postDelayed(nativeSeekCommit, 150L)
+    } // Commit only the latest target once the drag settles.
 
     /** Ends a native session (decoder + stream + routing). Keeps WEB state untouched. */
     @Synchronized fun stopNative() {
         if (mode != Mode.NATIVE) return
+        cancelPendingNativeSeekLocked()
         if (!stopPlayerLocked()) {
             // Keep the native stream and routing alive until the producer has really exited.
             playing = false

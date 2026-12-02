@@ -30,6 +30,59 @@
     }, 1200);
   }
 
+  function metadataStorageKey(track) {
+    return 'trackMeta_' + encodeURIComponent([
+      track && track._folderPath || '',
+      track && track.fileName || '',
+      Number(track && track.fileSize) || 0
+    ].join('|'));
+  }
+
+  async function persistTrackMetadata(track) {
+    var db = window.AURA_MEDIA_DB;
+    if (!track || !track._nativeSaf || !db || typeof db.put !== 'function') return false;
+    return db.put('images', metadataStorageKey(track), {
+      title: String(track.title || ''),
+      artist: String(track.artist || ''),
+      album: String(track.album || ''),
+      durSec: Number(track.durSec) || 0,
+      lyrics: String(track._embeddedLyrics || '').slice(0, 200000),
+      artworkKey: String(track.artworkKey || getTrackArtworkKey(track) || '')
+    });
+  }
+
+  async function restoreTrackMetadata(track) {
+    var db = window.AURA_MEDIA_DB;
+    if (!track || !track._nativeSaf || track._metadataCacheChecked || !db || typeof db.get !== 'function') return false;
+    try {
+      var value = await db.get('images', metadataStorageKey(track));
+      if (!value || typeof value !== 'object') return false;
+      if (value.title) track.title = value.title;
+      if (value.artist) track.artist = value.artist;
+      if (value.album) track.album = value.album;
+      if (Number(value.durSec) > 0) track.durSec = Number(value.durSec);
+      if (value.lyrics) track._embeddedLyrics = String(value.lyrics).slice(0, 200000);
+      track.artworkKey = value.artworkKey || getTrackArtworkKey(track);
+      track._metadataCacheChecked = true;
+
+      var stableKey = track.artworkKey;
+      var cached = state.persistedArtworkByTrackKey && state.persistedArtworkByTrackKey[stableKey];
+      if (!cached) {
+        cached = await db.get('images', 'coverMeta_' + encodeURIComponent(stableKey));
+        if (!cached) cached = await db.get('images', 'coverMetaUrl_' + encodeURIComponent(stableKey));
+      }
+      if (cached instanceof Blob) cached = URL.createObjectURL(cached);
+      if (typeof cached === 'string' && cached) {
+        track.artworkUrl = cached;
+        state.customCovers[String(track.id)] = cached;
+        state.persistedArtworkByTrackKey[stableKey] = cached;
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   async function readRange(track, start) {
     var size = Number(track.fileSize) || 0;
     if (size <= 0 || start < 0 || start >= size) return null;
@@ -65,6 +118,7 @@
     var attemptKey = id + '|' + track.fileUrl;
     if (triedEmbedded.has(attemptKey)) return result;
     triedEmbedded.add(attemptKey);
+    track._metadataCacheChecked = true;
 
     try {
       var head = await readRange(track, 0);
@@ -102,6 +156,7 @@
 
       var stableKey = getTrackArtworkKey(track);
       track.artworkKey = stableKey;
+      await persistTrackMetadata(track);
 
       var cached = state.persistedArtworkByTrackKey && state.persistedArtworkByTrackKey[stableKey];
       if (cached && !hasArtwork(track)) {
@@ -131,9 +186,13 @@
   }
 
   async function warmOne(track) {
-    if (!track || hasArtwork(track)) return;
-    var embedded = await embeddedFor(track);
-    if (embedded.changed || embedded.artwork) scheduleRender(track);
+    if (!track) return;
+    var restored = await restoreTrackMetadata(track);
+    if (restored) scheduleRender(track);
+    if (!track._metadataCacheChecked) {
+      var embedded = await embeddedFor(track);
+      if (embedded.changed || embedded.artwork) scheduleRender(track);
+    }
     if (hasArtwork(track)) return;
     try { await lookupTrackArtwork(track); } catch (_) {}
     if (hasArtwork(track)) scheduleRender(track);
@@ -147,7 +206,8 @@
         again = false;
         var songs = Array.isArray(state.songs) ? state.songs : [];
         var todo = songs.filter(function (track) {
-          return track && track.id != null && !hasArtwork(track);
+          return track && track.id != null &&
+            (!hasArtwork(track) || (track._nativeSaf && !track._metadataCacheChecked));
         });
         // Warm the currently selected track and its successor before the rest of the library.
         var activeIndex = Number(state.activeTrackIndex);
@@ -176,6 +236,7 @@
   }
 
   window.warmLibraryCovers = warm;
+  window.hxWarmLibraryTrack = warmOne;
 
   // ImportNativeLibrary is defined by folder-scan-lyrics-import.js immediately before this file.
   var oldImport = window.importNativeLibrary;

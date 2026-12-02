@@ -14,16 +14,22 @@ const track = {
   fileName: 'with-art.flac',
   fileSize: 1024,
   fileUrl: 'https://appassets.androidplatform.net/saf/with-art.flac%7C1024',
+  _folderPath: 'Music/Album',
   mimeType: 'audio/flac'
 };
 const state = { songs: [track], activeTrackIndex: 0, currentTab: 'library', customCovers: {}, persistedArtworkByTrackKey: {} };
 const writes = [];
+const persisted = new Map();
 let onlineLookups = 0;
+let rangeReads = 0;
 let rendered = 0;
 const context = {
   state,
   window: {
-    AURA_MEDIA_DB: { put: async (...args) => { writes.push(args); return true; } },
+    AURA_MEDIA_DB: {
+      get: async (store, key) => persisted.get(store + '|' + key),
+      put: async (store, key, value) => { writes.push([store, key, value]); persisted.set(store + '|' + key, value); return true; }
+    },
     setInterval: () => 1,
     importNativeLibrary: async () => ({ added: 0 })
   },
@@ -46,6 +52,7 @@ const context = {
   },
   URL: { createObjectURL: () => 'blob:embedded-cover' },
   fetch: async (url, options) => {
+    rangeReads++;
     const range = options.headers.Range;
     const match = /^bytes=(\d+)-(\d+)$/.exec(range);
     const start = Number(match[1]), end = Number(match[2]);
@@ -70,14 +77,28 @@ vm.runInContext(source, context, { filename: 'library-cover-warmup.js' });
   assert.equal(track.title, 'Tagged title', 'embedded tags hydrate the SAF library row before online fallback');
   assert.equal(track.artworkUrl, 'blob:embedded-cover', 'embedded cover is attached to the track');
   assert.ok(state.persistedArtworkByTrackKey['Tagged title::Tagged artist::Tagged album'], 'cover is indexed by the stable metadata key');
-  assert.equal(writes.length, 1, 'embedded art is persisted to IndexedDB');
+  assert.ok(writes.some(row => String(row[1]).startsWith('trackMeta_')), 'tags are persisted under stable SAF file identity');
+  assert.ok(writes.some(row => String(row[1]).startsWith('coverMeta_')), 'embedded cover is persisted under stable metadata key');
   assert.equal(onlineLookups, 0, 'online lookup is skipped when embedded artwork exists');
+
+  // Simulate app restart: transient library IDs change, but the same SAF file identity is stable.
+  const readsAfterFirstWarm = rangeReads;
+  state.persistedArtworkByTrackKey = {};
+  const reopened = { ...track, id: 99, title: 'with-art', artist: 'Local Audio File',
+    album: 'Imported Storage', artworkUrl: '', artworkKey: '', _metadataCacheChecked: false };
+  state.songs.push(reopened);
+  await context.window.hxWarmLibraryTrack(reopened);
+  assert.equal(reopened.title, 'Tagged title', 'metadata cache restores tags without reparsing audio');
+  assert.equal(reopened.artist, 'Tagged artist');
+  assert.equal(reopened.artworkUrl, 'blob:embedded-cover', 'cached artwork restores after app restart');
+  assert.equal(rangeReads, readsAfterFirstWarm, 'reopened track does not fetch audio ranges again');
+  assert.equal(onlineLookups, 0, 'cached artwork avoids another online lookup');
 
   const withoutArt = { ...track, id: 42, title: 'No art', artist: 'Local Audio File', album: 'Imported Storage',
     fileName: 'without-art.flac', fileUrl: 'https://appassets.androidplatform.net/saf/without-art.flac%7C1024',
-    artworkUrl: '', artworkKey: '', _nativeSaf: true };
+    _folderPath: 'Music/Album', artworkUrl: '', artworkKey: '', _nativeSaf: true };
   state.songs.push(withoutArt);
   await context.window.warmLibraryCovers();
   assert.equal(onlineLookups, 1, 'iTunes lookup remains the fallback when no embedded image exists');
-  console.log('PASS  SAF library cover warm-up: embedded cover, persistent key, bounded range, online fallback');
+  console.log('PASS  SAF library warm-up: persistent tags/cover across regenerated IDs, bounded range, online fallback');
 })().catch(error => { console.error(error); process.exitCode = 1; });

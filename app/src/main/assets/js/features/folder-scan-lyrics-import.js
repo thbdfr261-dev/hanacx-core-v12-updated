@@ -412,45 +412,11 @@
        * Hydrate one Android SAF track on first selection. The bridge reads only metadata
        * (plus a bounded tag prefix), never PCM. Large folder scans remain lightweight.
        */
+      // Compatibility wrapper: this path is asynchronous and never blocks the play-button tap.
       window.hxHydrateNativeTrackMetadata = function (track) {
-        if (!track || !track._nativeSaf || track._nativeMetadataAttempted) return false;
-        const bridge = window.HanacNative;
-        if (!bridge || typeof bridge.fileMetadata !== 'function') return false;
-        track._nativeMetadataAttempted = true;
-        try {
-          const meta = bridge.fileMetadata(track.fileName, track.fileSize);
-          if (!meta || !meta.available) {
-            if (!getTrackArtwork(track)) lookupTrackArtwork(track);
-            return false;
-          }
-          if (meta.title) track.title = meta.title;
-          if (meta.artist) track.artist = meta.artist;
-          if (meta.album) track.album = meta.album;
-          if (meta.durationMs > 0) track.durSec = Math.round(meta.durationMs / 1000);
-          if (meta.lyrics) track._embeddedLyrics = meta.lyrics;
-          if (Number.isFinite(meta.replayGainTrackDb)) track.replayGainTrackDb = meta.replayGainTrackDb;
-          if (Number.isFinite(meta.replayGainTrackPeak)) track.replayGainTrackPeak = meta.replayGainTrackPeak;
-          if (Number.isFinite(meta.replayGainAlbumDb)) track.replayGainAlbumDb = meta.replayGainAlbumDb;
-          if (Number.isFinite(meta.replayGainAlbumPeak)) track.replayGainAlbumPeak = meta.replayGainAlbumPeak;
-
-          track.artworkKey = getTrackArtworkKey(track);
-          if (meta.pictureBase64 && !getTrackArtwork(track)) {
-            const binary = atob(meta.pictureBase64);
-            const bytes = new Uint8Array(binary.length);
-            for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-            const blob = new Blob([bytes], { type: meta.pictureMime || 'image/jpeg' });
-            const artwork = URL.createObjectURL(blob);
-            track.artworkUrl = artwork;
-            state.customCovers[String(track.id)] = artwork;
-            if (state.persistedArtworkByTrackKey) state.persistedArtworkByTrackKey[track.artworkKey] = artwork;
-            Promise.resolve(window.AURA_MEDIA_DB?.put('images', `coverMeta_${encodeURIComponent(track.artworkKey)}`, blob)).catch(() => {});
-          }
-          if (!getTrackArtwork(track)) lookupTrackArtwork(track);
-          return true;
-        } catch (e) {
-          console.warn('Android SAF metadata read failed:', track.fileName, e);
-          return false;
-        }
+        if (!track || !track._nativeSaf) return Promise.resolve(false);
+        if (typeof window.hxWarmLibraryTrack !== 'function') return Promise.resolve(false);
+        return window.hxWarmLibraryTrack(track);
       };
 
       /* ------------------------------------------------------------------
@@ -809,9 +775,17 @@
       const basePlayTrack = window.playTrackByIndex;
       window.playTrackByIndex = function (idx) {
         const t = state.songs[idx];
-        if (t && t._nativeSaf) window.hxHydrateNativeTrackMetadata(t);
+        // Start playback first; embedded tags/artwork may take time to parse.
         basePlayTrack(idx);
-        if (t) ensureTrackLyrics(t);
+        if (t && t._nativeSaf) {
+          Promise.resolve(window.hxHydrateNativeTrackMetadata(t)).then(() => {
+            if (state.songs[state.activeTrackIndex] === t) {
+              if (typeof showMiniPlayer === 'function') showMiniPlayer(t.title, `${t.artist} • ${t.format}`);
+              if (state.currentTab === 'library') renderApp();
+            }
+            ensureTrackLyrics(t);
+          }).catch(() => ensureTrackLyrics(t));
+        } else if (t) ensureTrackLyrics(t);
       };
       const baseOpenDrawer = window.openNowPlayingDrawer;
       window.openNowPlayingDrawer = function () {

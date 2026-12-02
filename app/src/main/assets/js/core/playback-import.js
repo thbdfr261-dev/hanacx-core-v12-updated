@@ -198,14 +198,17 @@
             if (hxAudio.ctx.state === 'suspended') hxAudio.ctx.resume();
 
             state.activeTrackIndex = idx;
-            lookupTrackArtwork(track);
+            // SAF metadata and covers are warmed asynchronously; don't search using filename placeholders.
+            if (!track._nativeSaf) lookupTrackArtwork(track);
             state.isPlaying = true;
             state.system.audioDisconnected = false;
 
             if (track.isFile && track.fileUrl) {
                 // §6: if the next file was preloaded on the 2nd deck, switch to it instead of reloading
                 if (!(typeof hxAudio.gaplessTake === 'function' && hxAudio.gaplessTake(idx, track))) {
-                    hxAudio.stopGenerators();
+                    // stopGenerators() calls pause() on the active Native facade; let its src setter
+                    // replace the decoder directly so AudioFocus is not abandoned between tracks.
+                    if (!hxAudio.nativeActive) hxAudio.stopGenerators();
                     state.sourceType = 'file';
                     hxAudio.audioEl.src = track.fileUrl;
                     const pp = hxAudio.audioEl.play();
@@ -429,12 +432,17 @@
             const fillEl = document.getElementById('mini-progress-fill');
             if (!curEl || !durEl || !fillEl) return;
 
-            if (state.sourceType === 'file' && hxAudio.audioEl && isFinite(hxAudio.audioEl.duration)) {
-                const c = hxAudio.audioEl.currentTime;
-                const d = hxAudio.audioEl.duration;
+            if (state.sourceType === 'file' && hxAudio.audioEl) {
+                const c = Number(hxAudio.audioEl.currentTime) || 0;
+                const d = Number(hxAudio.audioEl.duration);
                 curEl.textContent = fmtTime(c);
-                durEl.textContent = fmtTime(d);
-                fillEl.style.width = `${Math.min(100, (c / Math.max(1, d)) * 100)}%`;
+                if (Number.isFinite(d) && d > 0) {
+                    durEl.textContent = fmtTime(d);
+                    fillEl.style.width = `${Math.min(100, (c / d) * 100)}%`;
+                } else {
+                    durEl.textContent = '…';
+                    fillEl.style.width = '0%';
+                }
             } else if (state.sourceType === 'synth') {
                 state.virtualTime += 0.25;
                 if (state.virtualTime >= state.virtualDuration) {

@@ -115,6 +115,10 @@ const radioDirectory = readRepoFile('app/src/main/assets/js/features/radio-direc
 const radioRecovery = readRepoFile('app/src/main/assets/js/features/radio-stream-recovery.js');
 const webAudio = readRepoFile('app/src/main/assets/js/core/hxaudio-engine.js');
 const dspBridge = readRepoFile('app/src/main/assets/js/core/engine-sound-lab-bridge.js');
+const playbackImport = readRepoFile('app/src/main/assets/js/core/playback-import.js');
+const folder = readRepoFile('app/src/main/assets/js/features/folder-scan-lyrics-import.js');
+const nativeUi = readRepoFile('app/src/main/assets/native-ui.js');
+const safeAreaCss = readRepoFile('app/src/main/assets/css/layering-safe-area.css');
 
 const nativeUiAt = indexHtml.indexOf('<script src="native-ui.js"></script>');
 const auditAt = indexHtml.indexOf('<script src="js/features/full-system-audit.js"></script>');
@@ -149,5 +153,17 @@ assert.ok(nativeTrackPlayer.includes('fun onSeekApplied(ms: Long)'), 'native dec
 assert.ok(nativeTrackPlayer.includes('host.onSeekApplied(s)'), 'native decoder must report flushed seek targets');
 assert.ok(playbackEngine.includes('native_seek_requested'), 'native seek requests must be traced');
 assert.ok(playbackEngine.includes('native_seek_applied'), 'native seek completion must be traced');
+assert.match(playbackEngine, /postDelayed\(nativeSeekCommit, 150L\)/, 'Native seek requests must be coalesced');
+assert.ok(playbackImport.includes('if (!hxAudio.nativeActive) hxAudio.stopGenerators();'), 'track switch must not pause active Native facade');
+assert.ok(playbackImport.includes("durEl.textContent = '…'"), 'local file without duration must show loading, not LIVE');
+assert.ok(folder.includes('basePlayTrack(idx);') && folder.indexOf('basePlayTrack(idx);') < folder.indexOf('hxHydrateNativeTrackMetadata(t)'), 'SAF tag warm-up must run after playback starts');
+assert.ok(!folder.includes('bridge.fileMetadata(track.fileName, track.fileSize)'), 'play action must not synchronously read Android metadata');
+assert.match(dspBridge, /get:\s*\(storeName, key\)\s*=>\s*idbGet\(storeName, key\)/, 'IndexedDB adapter must expose get');
+assert.ok(coverWarmup.includes('window.hxWarmLibraryTrack = warmOne;'), 'one-track asynchronous cache warm-up must be exposed');
+assert.ok(coverWarmup.includes('trackMeta_'), 'SAF metadata must persist by stable file identity');
+assert.ok(mainActivity.includes('WindowInsetsCompat.Type.statusBars()'), 'Android status-bar inset must be captured');
+assert.ok(mainActivity.includes("setProperty('--hx-status-bar-inset-top'"), 'WebView must receive status-bar CSS variable');
+assert.ok(safeAreaCss.includes('var(--hx-status-bar-inset-top, 0px)'), 'header safe area must use Android inset');
+assert.ok(nativeUi.includes('100%') && nativeUi.includes('PCM float32'), 'Native controls must explain volume percentage and Dither applicability');
 
-console.log('PASS Full System Audit: runtime behavior plus Web/Radio/DSP/Native/Kotlin/Manifest/CI wiring');
+console.log('PASS Full System Audit: seek coalescing, native track switching, persistent SAF metadata, Android insets and Native UI');
