@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import org.json.JSONObject
+import org.json.JSONArray
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
@@ -25,6 +26,26 @@ object PlaybackEngine {
     @Volatile var title = "HANAC-X"; private set
     @Volatile var artist = ""; private set
     val listeners = CopyOnWriteArrayList<() -> Unit>()
+
+    // Bounded metadata-only diagnostic trace. Never stores PCM or user file contents.
+    private val auditEvents = java.util.ArrayDeque<JSONObject>()
+    @Synchronized fun recordAudit(event: String, detail: String = "") {
+        val item = JSONObject().put("timeMs", System.currentTimeMillis()).put("event", event)
+            .put("detail", detail.take(500)).put("mode", mode.name).put("playing", playing)
+            .put("thread", Thread.currentThread().name)
+        if (auditEvents.size >= 160) auditEvents.removeFirst()
+        auditEvents.addLast(item)
+    }
+    @Synchronized fun auditReportJson(): String {
+        val events = JSONArray()
+        auditEvents.forEach { events.put(it) }
+        val snapshot = try { JSONObject(statusJson()) } catch (t: Throwable) {
+            JSONObject().put("error", t.javaClass.simpleName + ": " + (t.message ?: ""))
+        }
+        return JSONObject().put("generatedAtMs", System.currentTimeMillis())
+            .put("mode", mode.name).put("playing", playing).put("snapshot", snapshot)
+            .put("events", events).toString()
+    }
 
     private lateinit var app: Context
     private val main = Handler(Looper.getMainLooper())
@@ -81,7 +102,7 @@ object PlaybackEngine {
             }
             override fun openOutput(rate: Int, channels: Int) = this@PlaybackEngine.openOutput(rate, channels)
             override fun onDuration(ms: Long) { durationMs = ms }
-            override fun onError(msg: String) { lastError = msg; playing = false; changed() }
+            override fun onError(msg: String) { lastError = msg; playing = false; recordAudit("decoder_error", msg); changed() }
             override fun crossfadeMs() = xfadeMs
             override fun onGaplessTrackStarted(uri: Uri, ms: Long) {          // decoder thread: no lock taken here (playNative joins this thread)
                 currentUri = uri; durationMs = ms
@@ -158,14 +179,14 @@ object PlaybackEngine {
         return true
     }
 
-    @Synchronized fun pauseNative() { if (mode != Mode.NATIVE) return; playing = false; NativeEngine.nSetPaused(true); changed() }
+    @Synchronized fun pauseNative() { if (mode != Mode.NATIVE) return; recordAudit("native_pause"); playing = false; NativeEngine.nSetPaused(true); changed() }
     @Synchronized fun resumeNative() {
         if (mode != Mode.NATIVE || player == null) return
         val uri = currentUri
         if (lostSeen && uri != null) {                 // the old stream is dead: rebuild routing + stream from the position where it stopped
             playNative(uri, lostPosMs, title, artist, wantBitPerfect); return
         }
-        playing = true; NativeEngine.nSetPaused(false); schedulePoll(); changed()
+        recordAudit("native_resume"); playing = true; NativeEngine.nSetPaused(false); schedulePoll(); changed()
     }
     /** Queue [uri] to continue with no gap when the current file ends (same rate/channels only; otherwise the page advances as usual). null clears. */
     @Synchronized fun preloadNextNative(uri: Uri?, t: String?, a: String?) {
@@ -217,6 +238,7 @@ object PlaybackEngine {
 
     // ---- transport used by notification buttons / MediaSession / audio focus ----------------------------------------
     fun command(c: String) {
+        recordAudit("transport_command", "command=" + c)
         when (c) {
             "play" -> if (mode == Mode.NATIVE) resumeNative() else web?.cmd("play")
             "pause" -> if (mode == Mode.NATIVE) pauseNative() else web?.cmd("pause")
@@ -233,6 +255,7 @@ object PlaybackEngine {
             if (mode == Mode.NATIVE && p != null) {
                 if (!lostSeen && NativeEngine.nInfo()[6] == 1) {          // do NOT auto-reopen: after an unplug that would blast the phone speaker
                     lostSeen = true; lostPosMs = positionMs(); playing = false; lastError = "output device lost"
+                    recordAudit("native_output_device_lost", "positionMs=" + lostPosMs)
                     NativeEngine.nSetPaused(true); changed()
                 }
                 if (p.eos && NativeEngine.nBufferedFrames() == 0 && !endedSent) {
