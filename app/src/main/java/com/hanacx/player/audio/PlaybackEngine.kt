@@ -118,6 +118,7 @@ object PlaybackEngine {
             override fun openOutput(rate: Int, channels: Int) = this@PlaybackEngine.openOutput(rate, channels)
             override fun onDuration(ms: Long) { durationMs = ms }
             override fun onError(msg: String) { lastError = msg; playing = false; recordAudit("decoder_error", msg); changed() }
+            override fun onSeekApplied(ms: Long) { recordAudit("native_seek_applied", "targetMs=" + ms) }
             override fun crossfadeMs() = xfadeMs
             override fun onGaplessTrackStarted(uri: Uri, ms: Long) {          // decoder thread: no lock taken here (playNative joins this thread)
                 currentUri = uri; durationMs = ms
@@ -230,7 +231,7 @@ object PlaybackEngine {
         val am = audioManager(); val max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
         if (max > 0) am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC).toFloat() / max else -1f
     } catch (_: Throwable) { -1f }
-    @Synchronized fun seekNative(ms: Long) { if (mode == Mode.NATIVE) { endedSent = false; player?.seek(ms); if (playing) schedulePoll() } }   // a seek after the end re-arms the end detection
+    @Synchronized fun seekNative(ms: Long) { if (mode == Mode.NATIVE) { val target = ms.coerceAtLeast(0); recordAudit("native_seek_requested", "targetMs=" + target); endedSent = false; player?.seek(target); if (playing) schedulePoll() } }   // a seek after the end re-arms the end detection
 
     /** Ends a native session (decoder + stream + routing). Keeps WEB state untouched. */
     @Synchronized fun stopNative() {
