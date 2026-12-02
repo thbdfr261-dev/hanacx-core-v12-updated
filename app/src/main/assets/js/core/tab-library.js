@@ -98,7 +98,7 @@
                 return `
                     <div class="flex flex-col gap-2 hx-list-grid" style="--hx-min:22rem"> ${filteredSongs.map((song, idx) => {
                             const realIdx = state.songs.indexOf(song);
-                            const isCurrent = state.isPlaying && state.activeTrackIndex === realIdx && state.sourceType !== 'pink' && state.sourceType !== 'sweep';
+                            const isCurrent = state.isPlaying && state.activeTrackIndex === realIdx && (state.sourceType === 'file' || state.sourceType === 'synth');
                             const coverUrl = getTrackArtwork(song);
                             return `
                                 <div class="${isCurrent ? 'aura-card-active' : 'aura-card'} p-3 flex items-center justify-between gap-3 transition-all hx-radio-station-card">
