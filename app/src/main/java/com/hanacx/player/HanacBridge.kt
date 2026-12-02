@@ -73,10 +73,11 @@ class HanacBridge(private val ctx: Context, private val host: Host) {
         val uri = PickedFiles.find(fileName, size) ?: return out.put("error", "file_not_found").toString()
         var retriever: MediaMetadataRetriever? = null
         try {
-            retriever = MediaMetadataRetriever()
-            retriever.setDataSource(ctx, uri)
+            val mr = MediaMetadataRetriever()
+            retriever = mr
+            mr.setDataSource(ctx, uri)
             fun putText(key: String, metadataKey: Int) {
-                val value = retriever?.extractMetadata(metadataKey)?.trim()
+                val value = mr.extractMetadata(metadataKey)?.trim()
                 if (!value.isNullOrEmpty()) out.put(key, value)
             }
             putText("title", MediaMetadataRetriever.METADATA_KEY_TITLE)
@@ -84,9 +85,9 @@ class HanacBridge(private val ctx: Context, private val host: Host) {
             putText("album", MediaMetadataRetriever.METADATA_KEY_ALBUM)
             putText("albumArtist", MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)
             putText("genre", MediaMetadataRetriever.METADATA_KEY_GENRE)
-            val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+            val duration = mr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
             if (duration != null && duration >= 0L) out.put("durationMs", duration)
-            val picture = retriever.embeddedPicture
+            val picture = mr.embeddedPicture
             if (picture != null && picture.isNotEmpty() && picture.size <= MAX_METADATA_ART_BYTES) {
                 val mime = when {
                     picture.size >= 8 && picture[0] == 0x89.toByte() && picture[1] == 0x50.toByte() &&
