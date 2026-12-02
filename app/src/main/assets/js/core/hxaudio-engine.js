@@ -370,7 +370,7 @@
                 // Record AudioContext interruptions independently of media-element events.
                 // A suspended context can silence both local files and Radio while the
                 // HTMLMediaElement continues advancing; keep diagnostics privacy-conscious.
-                this.ctx.addEventListener('statechange', () => {
+                try { this.ctx.addEventListener('statechange', () => {
                     try {
                         const el = this.audioEl;
                         const raw = el ? (el.currentSrc || el.src || '') : '';
@@ -407,7 +407,7 @@
                         };
                         window.dispatchEvent(new CustomEvent('hanac-audio-diagnostic', { detail: item }));
                     } catch (_) {}
-                });
+                }); } catch (_) {}
                 this.syncDsp();
                 this.applyStemMix();
             },
