@@ -5,7 +5,7 @@
             { id: 'audio', title: 'Audio Output & Generators', desc: 'Buffer size, Sample rate, แหล่งกำเนิดเสียงทดสอบ (Synth / Pink Noise / Sine Sweep)', icon: 'sliders' },
             { id: 'visuals', title: 'Theme & Appearance', desc: 'เปลี่ยน 5 ธีมวัสดุฮาร์ดแวร์, สีเน้นอิสระ, Dot-Matrix, รูปพื้นหลัง และรูปปกเพลง', icon: 'palette' },
             { id: 'matrix', title: 'Connection Matrix', desc: 'ตรวจสอบสถานะการเชื่อมต่อโค้ดจริง: เชื่อมต่อแล้ว, มีโครงสร้าง, ต้องยืนยัน, แนวคิด', icon: 'git-merge' },
-            { id: 'audit', title: 'Audio System Intelligence Audit', desc: 'ตรวจเหตุการณ์จริง WebView, Audio Focus, Native, Decoder และคัดลอกรายงาน', icon: 'activity' },
+            { id: 'audit', title: 'Full System Intelligence Audit', desc: 'ตรวจทั้งแอป: UI, Library, Radio, เสียง, DSP, Android และความปลอดภัย', icon: 'activity' },
             { id: 'about', title: 'About HANAC-X', desc: 'สถาปัตยกรรมระบบเสียง, ส่งออก/นำเข้า JSON Config และล้างรูปภาพที่อัปโหลด', icon: 'cpu' }
         ];
 
@@ -250,65 +250,18 @@
 
 
         function renderSettingsAuditPanel() {
-            return `
-                <div class="flex flex-col gap-3" id="hx-audio-audit">
-                    <div class="aura-card p-4 flex flex-col gap-3">
-                        <div><h4 class="text-xs font-semibold">AUDIO SYSTEM INTELLIGENCE</h4><p class="micro-label mt-1" style="color:var(--text-secondary)">Runtime trace · Read only · No PCM recording</p></div>
-                        <p class="micro-label" style="color:var(--text-secondary)">ตรวจ Web Audio, Native Bridge, Oboe snapshot และประวัติคำสั่ง Pause / Stop / Audio Focus โดยไม่เปลี่ยนการเล่นเสียง</p>
-                        <div class="grid grid-cols-2 gap-2">
-                            <button onclick="hxRunAudioSystemAudit()" class="py-3 aura-ctrl aura-accent-pill text-xs font-semibold">ตรวจสอบตอนนี้</button>
-                            <button onclick="hxCopyAudioSystemAudit()" class="py-3 aura-ctrl aura-subsurface text-xs font-semibold">คัดลอกรายงาน</button>
-                        </div>
-                        <div id="hx-audit-summary" class="aura-subsurface p-3 micro-label" aria-live="polite">ยังไม่มีผลตรวจ — กดตรวจสอบตอนนี้</div>
-                    </div>
-                    <div class="aura-card p-4 flex flex-col gap-2"><h4 class="text-xs font-semibold">SYSTEM CHECKS</h4><div id="hx-audit-checks" class="flex flex-col gap-2">รอเริ่มตรวจสอบ</div></div>
-                    <div class="aura-card p-4 flex flex-col gap-2"><h4 class="text-xs font-semibold">EVENT TRACE · ล่าสุด 160 เหตุการณ์</h4><pre id="hx-audit-events" class="aura-subsurface p-3 micro-label whitespace-pre-wrap break-words" style="max-height:18rem;overflow:auto">ยังไม่มีข้อมูล</pre></div>
-                    <div class="aura-card p-4 flex flex-col gap-2"><h4 class="text-xs font-semibold">FULL REPORT</h4><pre id="hx-audit-report" class="aura-subsurface p-3 micro-label whitespace-pre-wrap break-words" style="max-height:24rem;overflow:auto">กดตรวจสอบเพื่อสร้างรายงาน</pre><p class="micro-label" style="color:var(--text-muted)">Runtime-only: ไม่สามารถสแกน source code ทั้ง APK หรือยืนยันเสียงออกลำโพงจริงได้</p></div>
-                </div>`;
+            return '<div class="flex flex-col gap-3" id="hx-full-system-audit">' +
+                '<div class="aura-card p-4 flex flex-col gap-3">' +
+                    '<div><h4 class="text-xs font-semibold">HANAC-X // FULL SYSTEM INTELLIGENCE</h4><p class="micro-label mt-1" style="color:var(--text-secondary)">10 modules · Read only · No PCM · No playback interruption</p></div>' +
+                    '<p class="micro-label" style="color:var(--text-secondary)">ตรวจสถานะแอป, UI, คลังเพลง, วิทยุ, Playback, DSP, Android, Settings, Performance, Security และ Build ตามหลักฐานจริง</p>' +
+                    '<div class="grid grid-cols-2 gap-2"><button onclick="hxRunFullSystemAudit()" class="py-3 aura-ctrl aura-accent-pill text-xs font-semibold">ตรวจสอบทั้งแอป</button><button onclick="hxCopyFullSystemAudit()" class="py-3 aura-ctrl aura-subsurface text-xs font-semibold">คัดลอก JSON</button></div>' +
+                    '<div id="hx-audit-summary" class="aura-subsurface p-3 micro-label" aria-live="polite">ยังไม่มีผลตรวจ — กดตรวจสอบทั้งแอป</div>' +
+                '</div>' +
+                '<div class="aura-card p-4 flex flex-col gap-2"><h4 class="text-xs font-semibold">MODULE CHECKS</h4><div id="hx-audit-checks" class="flex flex-col gap-3">รอเริ่มตรวจสอบ</div></div>' +
+                '<div class="aura-card p-4 flex flex-col gap-2"><h4 class="text-xs font-semibold">EVENT TRACE</h4><pre id="hx-audit-events" class="aura-subsurface p-3 micro-label whitespace-pre-wrap break-words" style="max-height:18rem;overflow:auto">ยังไม่มีข้อมูล</pre></div>' +
+                '<div class="aura-card p-4 flex flex-col gap-2"><h4 class="text-xs font-semibold">FULL JSON REPORT</h4><pre id="hx-audit-report" class="aura-subsurface p-3 micro-label whitespace-pre-wrap break-words" style="max-height:24rem;overflow:auto">กดตรวจสอบเพื่อสร้างรายงาน</pre><p class="micro-label" style="color:var(--text-muted)">PASS คือผ่านเฉพาะรายการที่ตรวจได้ · NOT_TESTED คือยังไม่มีหลักฐาน · เสียงจริงและ CI ต้องตรวจภายนอก</p></div>' +
+            '</div>';
         }
-
-        window.hxRunAudioSystemAudit = function () {
-            var checks = [], native = window.HanacNative || null, nr = null, ns = null, audio = null, ctx = null;
-            var add = function(name,status,detail){checks.push({name:name,status:status,detail:detail||''});};
-            try { if(typeof hxAudio !== 'undefined'){audio=hxAudio.audioEl||null;ctx=hxAudio.ctx||null;} } catch(_){}
-            add('Web Audio context',ctx?(ctx.state==='running'||ctx.state==='suspended'?'PASS':'NEEDS FIX'):'NOT TESTED',ctx?'state='+ctx.state+', rate='+ctx.sampleRate:'hxAudio.ctx unavailable');
-            add('HTML / native facade',audio?'PASS':'NOT TESTED',audio?'paused='+!!audio.paused+', time='+Number(audio.currentTime||0).toFixed(2):'hxAudio.audioEl unavailable');
-            add('Native bridge',native&&native.available?'PASS':'NOT TESTED',native?'bridge version='+native.version:'HanacNative unavailable');
-            if(native&&typeof native.status==='function'){
-                try{
-                    ns=native.status();
-                    if(ns.mode==='NATIVE'){
-                        add('Native playback state',ns.error?'NEEDS FIX':'PASS','mode=NATIVE, playing='+!!ns.playing+', error='+(ns.error||'none'));
-                    }else{
-                        add('Native playback state','NOT TESTED','Native path inactive; current mode='+ns.mode);
-                    }
-                }catch(x){add('Native playback state','NEEDS FIX',String(x));}
-            }else add('Native playback state','NOT TESTED','status API unavailable');
-            if(native&&typeof native.auditReport==='function'){
-                try{
-                    nr=native.auditReport();
-                    var eventCount=nr&&Array.isArray(nr.events)?nr.events.length:0;
-                    add('Android event trace',eventCount>0?'PASS':'NOT TESTED',eventCount>0?eventCount+' events':'0 events — no Android events captured in this session');
-                }catch(x){add('Android event trace','NEEDS FIX',String(x));}
-            }else add('Android event trace','NOT TESTED','Requires APK bridge v6');
-            var failed=checks.filter(function(x){return x.status==='NEEDS FIX';}).length, tested=checks.filter(function(x){return x.status!=='NOT TESTED';}).length;
-            var notTested=checks.filter(function(x){return x.status==='NOT TESTED';}).length;
-            var overall=failed?'NEEDS FIX':(notTested?'PARTIAL — some layers not observable':'PASS');
-            var report={product:'HANAC-X Audio System Intelligence Audit',generatedAt:new Date().toISOString(),overall:overall,checks:checks,webRuntime:{url:location.href,visibility:document.visibilityState,userAgent:navigator.userAgent,audio:audio?{paused:!!audio.paused,ended:!!audio.ended,currentTime:Number(audio.currentTime||0),readyState:audio.readyState,networkState:audio.networkState}:null,audioContext:ctx?{state:ctx.state,sampleRate:ctx.sampleRate}:null},nativeStatus:ns,androidTrace:nr,limitations:['Runtime-only inspection; APK cannot read all packaged source files.','No raw PCM/audio is recorded.','PASS means observable API/state, not proof of audible output or device-level quality.']};
-            window.__HX_AUDIO_AUDIT_REPORT=report;
-            var esc=function(v){return String(v).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});};
-            var summary=document.getElementById('hx-audit-summary'),list=document.getElementById('hx-audit-checks'),ev=document.getElementById('hx-audit-events'),full=document.getElementById('hx-audit-report');
-            if(summary)summary.textContent='ผลรวม: '+overall+' · ตรวจได้ '+tested+'/'+checks.length+' ชั้น · '+new Date().toLocaleString();
-            if(list)list.innerHTML=checks.map(function(x){return '<div class="aura-subsurface p-3 flex items-start justify-between gap-2"><div class="min-w-0"><strong class="text-xs">'+esc(x.name)+'</strong><p class="micro-label mt-1" style="color:var(--text-secondary)">'+esc(x.detail)+'</p></div><span class="tnum micro-label shrink-0">'+esc(x.status)+'</span></div>';}).join('');
-            if(ev)ev.textContent=nr&&nr.events?nr.events.slice(-40).map(function(x){return new Date(x.timeMs).toISOString()+' '+x.event+' '+x.detail+' mode='+x.mode+' playing='+x.playing;}).join('\\n'):'No Android event trace available';
-            if(full)full.textContent=JSON.stringify(report,null,2);
-            return report;
-        };
-        window.hxCopyAudioSystemAudit = function () {
-            var report=window.__HX_AUDIO_AUDIT_REPORT||window.hxRunAudioSystemAudit(), value=JSON.stringify(report,null,2);
-            var fallback=function(){var el=document.createElement('textarea');el.value=value;el.style.position='fixed';el.style.opacity='0';document.body.appendChild(el);el.select();try{document.execCommand('copy');alert('คัดลอกรายงานแล้ว');}catch(_){alert('คัดลอกไม่สำเร็จ');}el.remove();};
-            if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(value).then(function(){alert('คัดลอกรายงานแล้ว');}).catch(fallback);else fallback();
-        };
 
         function renderSettingsAboutPanel() {
             return `

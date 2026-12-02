@@ -1,0 +1,352 @@
+/* HANAC-X Full System Intelligence Audit — read-only runtime inspection. */
+(function () {
+  'use strict';
+  var MAX_EVENTS = 80, runtimeEvents = [];
+  function observe(type, detail) {
+    runtimeEvents.push({ at: new Date().toISOString(), type: String(type).slice(0, 40), detail: String(detail || '').slice(0, 320) });
+    if (runtimeEvents.length > MAX_EVENTS) runtimeEvents.shift();
+  }
+  try {
+    window.addEventListener('error', function (e) { observe('error', (e && e.message || 'script error') + (e && e.filename ? ' @ ' + e.filename : '')); });
+    window.addEventListener('unhandledrejection', function (e) { var r = e && e.reason; observe('unhandledrejection', r && r.message ? r.message : String(r || 'unknown')); });
+  } catch (_) {}
+  function safe(fn, fallback) { try { return fn(); } catch (_) { return fallback; } }
+  function stateRef() { return safe(function () { return typeof state !== 'undefined' ? state : null; }, null); }
+  function audioRef() { return safe(function () { return typeof hxAudio !== 'undefined' ? hxAudio : null; }, null); }
+  function hasFn(name) { return safe(function () { return typeof window[name] === 'function'; }, false); }
+  function el(id) { return safe(function () { return document.getElementById(id); }, null); }
+  function all(selector) { return safe(function () { return Array.prototype.slice.call(document.querySelectorAll(selector)); }, []); }
+  function parse(value) {
+    if (value && typeof value === 'object') return value;
+    if (typeof value === 'string') { try { return JSON.parse(value); } catch (_) {} }
+    return null;
+  }
+  function runAudit() {
+    var checks = [], app = stateRef(), audio = audioRef();
+    var native = safe(function () { return window.HanacNative || null; }, null);
+    var ns = native && typeof native.status === 'function' ? safe(function () { return parse(native.status()); }, null) : null;
+    var nativeTrace = native && typeof native.auditReport === 'function' ? safe(function () { return parse(native.auditReport()); }, null) : null;
+    var android = native && typeof native.systemSnapshot === 'function' ? safe(function () { return parse(native.systemSnapshot()); }, null) : null;
+    var source = app && app.sourceType ? String(app.sourceType) : 'unknown';
+    var playing = !!(app && app.isPlaying);
+    var mode = ns && ns.mode ? String(ns.mode) : '';
+    var add = function (id, category, name, status, detail, evidence) {
+      checks.push({ id: id, category: category, name: name, status: status, detail: String(detail || ''), evidence: evidence || {}, source: 'runtime' });
+    };
+
+    // 1. Application & UI
+    add('app.viewport', 'Application & UI', 'Main application viewport', el('app-viewport') ? 'PASS' : 'FAIL',
+      el('app-viewport') ? 'Main viewport exists.' : 'Required #app-viewport is missing.');
+    var nav = all('#main-nav button');
+    add('ui.bottom_navigation', 'Application & UI', 'Bottom navigation structure', nav.length === 4 ? 'PASS' : 'FAIL',
+      'Found ' + nav.length + ' bottom navigation buttons; expected four.', { count: nav.length, ids: nav.map(function (x) { return x.id || ''; }) });
+    add('ui.radio_entry', 'Application & UI', 'Radio navigation entry', el('nav-radio') ? 'PASS' : 'WARNING',
+      el('nav-radio') ? 'Dedicated Radio entry exists.' : 'No dedicated #nav-radio found; current design routes Radio through Explore.');
+    add('ui.tab_handler', 'Application & UI', 'Tab navigation handler', hasFn('switchTab') ? 'PASS' : 'FAIL',
+      hasFn('switchTab') ? 'switchTab() is exposed.' : 'switchTab() is unavailable.');
+    add('ui.settings_renderer', 'Application & UI', 'Settings renderer', hasFn('renderSettingsTab') ? 'PASS' : 'FAIL',
+      hasFn('renderSettingsTab') ? 'Settings renderer is exposed.' : 'Settings renderer is unavailable.');
+    var ids = all('[id]').map(function (x) { return x.id; }).filter(Boolean), seen = Object.create(null), duplicates = [];
+    ids.forEach(function (id) { if (seen[id]) duplicates.push(id); else seen[id] = true; });
+    add('ui.duplicate_ids', 'Application & UI', 'Duplicate DOM IDs', duplicates.length ? 'FAIL' : 'PASS',
+      duplicates.length ? 'Duplicate IDs can cause controls to target the wrong element.' : 'No duplicate IDs detected.',
+      { count: duplicates.length, examples: duplicates.slice(0, 20) });
+    var buttons = all('button'), unnamed = buttons.filter(function (b) {
+      var label = String(b.innerText || b.textContent || '').trim();
+      return !(label || safe(function () { return b.getAttribute('aria-label') || b.getAttribute('title') || ''; }, ''));
+    });
+    add('ui.button_names', 'Application & UI', 'Accessible button names', unnamed.length ? 'WARNING' : 'PASS',
+      unnamed.length ? unnamed.length + ' inspected buttons have no text, aria-label, or title.' : 'All inspected buttons have a detectable name.',
+      { inspected: buttons.length, unnamed: unnamed.length });
+    var lang = safe(function () { return document.documentElement.lang || ''; }, '');
+    add('ui.document_language', 'Application & UI', 'Document language', ['th', 'en', 'ja'].indexOf(lang) >= 0 ? 'PASS' : 'WARNING',
+      'Current lang=' + (lang || 'unset') + '; supported app languages: th, en, ja.', { lang: lang });
+    add('ui.library_renderer', 'Application & UI', 'Library renderer', hasFn('renderLibraryTab') ? 'PASS' : 'NOT_TESTED',
+      hasFn('renderLibraryTab') ? 'Library renderer is exposed.' : 'Library renderer is not observable.');
+
+    // 2. Music Library
+    var songs = app && Array.isArray(app.songs) ? app.songs : null;
+    add('library.state', 'Music Library', 'Library state', songs ? 'PASS' : 'FAIL',
+      songs ? 'Track state is available; count=' + songs.length + '.' : 'state.songs is missing or invalid.',
+      { count: songs ? songs.length : null, scanned: !!(app && app.isScanned), scanning: !!(app && app.isScanning) });
+    add('library.import_callback', 'Music Library', 'Native library import callback', hasFn('importNativeLibrary') ? 'PASS' : 'NOT_TESTED',
+      hasFn('importNativeLibrary') ? 'Native import callback is exposed.' : 'Native import callback is not loaded.');
+    var saf = !!(native && typeof native.library === 'function' && typeof native.folders === 'function' &&
+      typeof native.rescan === 'function' && typeof native.pickFolder === 'function');
+    add('library.saf_api', 'Music Library', 'SAF folder bridge', saf ? 'PASS' : 'NOT_TESTED',
+      saf ? 'Folder picker/list/rescan bridge methods exist; current grants are checked separately.' : 'SAF bridge is incomplete or unavailable.');
+    var db = safe(function () { return window.AURA_MEDIA_DB || null; }, null);
+    var dbOk = !!(db && typeof db.get === 'function' && typeof db.put === 'function');
+    add('library.database_adapter', 'Music Library', 'Media database adapter', dbOk ? 'PASS' : 'WARNING',
+      dbOk ? 'IndexedDB get/put adapter is exposed; no data was modified.' : 'AURA_MEDIA_DB is unavailable.');
+
+    // 3. Radio
+    var radioState = app && app.radio && typeof app.radio === 'object';
+    add('radio.state', 'Radio', 'Radio state model', radioState ? 'PASS' : 'FAIL',
+      radioState ? 'Radio state model is present.' : 'state.radio is missing.');
+    var radioFns = hasFn('renderRadioTab') && hasFn('fetchGlobalRadioStations') && hasFn('playRadioStation');
+    add('radio.handlers', 'Radio', 'Radio directory and playback handlers', radioFns ? 'PASS' : 'FAIL',
+      radioFns ? 'Render, discovery, and play entry points exist.' : 'One or more Radio handlers are missing.',
+      { render: hasFn('renderRadioTab'), discover: hasFn('fetchGlobalRadioStations'), play: hasFn('playRadioStation') });
+    var recovery = !!safe(function () { return window.AURA_RADIO && window.AURA_RADIO.S; }, null);
+    add('radio.recovery', 'Radio', 'Stream recovery module', recovery ? 'PASS' : 'NOT_TESTED',
+      recovery ? 'Radio recovery state is exposed.' : 'Radio recovery state is unavailable.');
+    add('radio.endpoint', 'Radio', 'Radio network reachability', 'NOT_TESTED',
+      'No station/API request is sent by this read-only audit.');
+
+    // 4. Playback and routing
+    var media = audio && audio.audioEl ? audio.audioEl : null, ctx = audio && audio.ctx ? audio.ctx : null;
+    if (media && mode !== 'NATIVE' && ['file', 'stream'].indexOf(source) >= 0 && playing) {
+      var mediaOk = !media.paused && !media.ended && !media.error;
+      add('playback.web_media', 'Playback & Routing', 'Web media element state', mediaOk ? 'PASS' : 'FAIL',
+        mediaOk ? 'App and media element both indicate active playback.' :
+          'App state says playing but media element is paused, ended, or errored.',
+        { paused: !!media.paused, ended: !!media.ended, readyState: media.readyState, networkState: media.networkState,
+          errorCode: media.error ? media.error.code || true : null });
+    } else {
+      add('playback.web_media', 'Playback & Routing', 'Web media element state', 'NOT_TESTED',
+        mode === 'NATIVE' ? 'Native path owns playback; Web media state is not used as proof.' :
+          'No active local-file/radio playback to verify in this session.', { sourceType: source, playing: playing });
+    }
+    if (ctx) {
+      var ctxOk = ctx.state === 'running' || !playing;
+      add('playback.web_audio', 'Playback & Routing', 'Web Audio context', ctxOk ? 'PASS' : 'WARNING',
+        'AudioContext state=' + ctx.state + ', sampleRate=' + (ctx.sampleRate || 'unknown') + '.',
+        { state: ctx.state, sampleRate: ctx.sampleRate || null });
+    } else add('playback.web_audio', 'Playback & Routing', 'Web Audio context', 'NOT_TESTED', 'hxAudio.ctx is not initialized.');
+    if (ns && mode === 'NATIVE') {
+      add('playback.native_state', 'Playback & Routing', 'Native playback state', ns.error ? 'FAIL' : (ns.playing ? 'PASS' : 'WARNING'),
+        ns.error ? 'Native playback reports: ' + ns.error : 'Native mode active; playing=' + !!ns.playing + '.',
+        { mode: mode, playing: !!ns.playing });
+    } else add('playback.native_state', 'Playback & Routing', 'Native playback state', 'NOT_TESTED',
+      'Native decoder/output is inactive; audit does not start a test track.');
+    add('playback.audible_output', 'Playback & Routing', 'Physical audible output', 'NOT_TESTED',
+      'Software state cannot prove sound reaches speaker, DAC, wired output, or Bluetooth.');
+
+    // 5. DSP and Sound Lab
+    var dsp = app && app.dsp && typeof app.dsp === 'object' ? app.dsp : null;
+    add('dsp.state', 'DSP & Sound Lab', 'DSP parameter state', dsp ? 'PASS' : 'FAIL',
+      dsp ? 'DSP state object is present.' : 'state.dsp is missing.');
+    var dspSync = !!(audio && typeof audio.syncDsp === 'function');
+    add('dsp.sync', 'DSP & Sound Lab', 'Web DSP synchronization', dspSync ? 'PASS' : 'FAIL',
+      dspSync ? 'hxAudio.syncDsp() is exposed.' : 'hxAudio.syncDsp() is missing.');
+    var eq = dsp && Array.isArray(dsp.eq10) ? dsp.eq10 : null;
+    var eqOk = !!(eq && eq.length === 10 && eq.every(function (x) { return Number.isFinite(Number(x)); }));
+    add('dsp.eq10', 'DSP & Sound Lab', '10-band EQ values', eqOk ? 'PASS' : 'WARNING',
+      eqOk ? '10 finite EQ values are present.' : '10-band EQ values are absent, malformed, or non-numeric.',
+      { bands: eq ? eq.length : 0 });
+    var adapter = safe(function () { return window.HANACX_BRIDGE || null; }, null);
+    add('dsp.backend', 'DSP & Sound Lab', 'Unified DSP backend adapter',
+      adapter && typeof adapter.dispatch === 'function' ? 'PASS' : 'NOT_TESTED',
+      adapter ? 'Backend adapter exists; mode=' + (adapter.mode || 'unknown') + '.' : 'Backend adapter unavailable.');
+    if (mode === 'NATIVE' && native && typeof native.dspMeters === 'function') {
+      var meters = safe(function () { return native.dspMeters(); }, null);
+      add('dsp.native_meters', 'DSP & Sound Lab', 'Native DSP meters',
+        Array.isArray(meters) && meters.length >= 8 ? 'PASS' : 'WARNING',
+        Array.isArray(meters) ? 'Meter values=' + meters.length + '.' : 'Native meter snapshot unavailable.',
+        { count: Array.isArray(meters) ? meters.length : 0 });
+    } else add('dsp.native_meters', 'DSP & Sound Lab', 'Native DSP meters', 'NOT_TESTED',
+      'Native DSP meters are sampled only while Native playback is already active.');
+
+    // 6. Android integration and runtime platform snapshot
+    if (android && android.available !== false) {
+      add('android.snapshot', 'Android Integration', 'Android platform snapshot', 'PASS',
+        'SDK=' + android.sdkInt + ', targetSdk=' + android.targetSdk + ', version=' + android.versionName + '.',
+        { sdkInt: android.sdkInt, targetSdk: android.targetSdk, versionName: android.versionName, versionCode: android.versionCode });
+      add('android.notifications', 'Android Integration', 'Notification permission',
+        android.notificationPermissionGranted === true ? 'PASS' :
+          (android.notificationPermissionGranted === false ? 'WARNING' : 'NOT_TESTED'),
+        android.notificationPermissionGranted === true ? 'Notification permission granted.' :
+          (android.notificationPermissionGranted === false ? 'Notification permission not granted; media playback may still work.' : 'Permission state unavailable.'));
+      add('android.record_audio', 'Android Integration', 'Record-audio permission',
+        android.recordAudioPermissionGranted === true ? 'PASS' : 'NOT_TESTED',
+        android.recordAudioPermissionGranted === true ? 'Permission is granted.' :
+          'Not granted or unavailable; no permission request was made by this audit.');
+      add('android.saf_grants', 'Android Integration', 'Persisted SAF grants',
+        Number(android.folderGrantCount) > 0 ? 'PASS' : 'NOT_TESTED',
+        'Granted folders=' + Number(android.folderGrantCount || 0) + '; persisted read grants=' + Number(android.persistedReadGrantCount || 0) + '.',
+        { folders: Number(android.folderGrantCount || 0), readGrants: Number(android.persistedReadGrantCount || 0) });
+      add('security.backup', 'Security & Privacy', 'Android backup policy',
+        android.allowBackupEnabled === false ? 'PASS' : (android.allowBackupEnabled === true ? 'WARNING' : 'NOT_TESTED'),
+        android.allowBackupEnabled === false ? 'Application backup is disabled.' :
+          (android.allowBackupEnabled === true ? 'Backup is enabled; confirm what app data may be copied.' : 'Backup policy unavailable.'));
+      add('security.cleartext', 'Security & Privacy', 'Cleartext network policy',
+        android.cleartextTrafficAllowed === false ? 'PASS' :
+          (android.cleartextTrafficAllowed === true ? 'WARNING' : 'NOT_TESTED'),
+        android.cleartextTrafficAllowed === true ? 'HTTP cleartext is allowed to support some radio streams; use only trusted stations and prefer HTTPS.' :
+          (android.cleartextTrafficAllowed === false ? 'Cleartext traffic is disabled.' : 'Cleartext policy unavailable.'));
+      add('build.debuggable', 'Build & Release', 'Debuggable build flag',
+        android.debuggableBuild === false ? 'PASS' : (android.debuggableBuild === true ? 'WARNING' : 'NOT_TESTED'),
+        android.debuggableBuild === true ? 'This install is debuggable; validate release using a release build.' :
+          (android.debuggableBuild === false ? 'Build is not marked debuggable.' : 'Build flag unavailable.'));
+    } else {
+      add('android.snapshot', 'Android Integration', 'Android platform snapshot', 'NOT_TESTED', 'systemSnapshot API unavailable.');
+      add('android.notifications', 'Android Integration', 'Notification permission', 'NOT_TESTED', 'Android permission state unavailable.');
+      add('android.record_audio', 'Android Integration', 'Record-audio permission', 'NOT_TESTED', 'Android permission state unavailable.');
+      add('android.saf_grants', 'Android Integration', 'Persisted SAF grants', 'NOT_TESTED', 'Android SAF state unavailable.');
+      add('security.backup', 'Security & Privacy', 'Android backup policy', 'NOT_TESTED', 'Android app flags unavailable.');
+      add('security.cleartext', 'Security & Privacy', 'Cleartext network policy', 'NOT_TESTED', 'Android app flags unavailable.');
+      add('build.debuggable', 'Build & Release', 'Debuggable build flag', 'NOT_TESTED', 'Android app flags unavailable.');
+    }
+    add('android.bridge_version', 'Android Integration', 'Native bridge API version',
+      native && Number(native.version) >= 8 && typeof native.systemSnapshot === 'function' ? 'PASS' :
+        (native && Number(native.version) > 0 ? 'WARNING' : 'NOT_TESTED'),
+      native ? 'Bridge version=' + Number(native.version || 0) + '; platform snapshot API=' +
+        (typeof native.systemSnapshot === 'function' ? 'available' : 'missing') + '.' : 'HanacNative wrapper is unavailable.');
+    var nativeEvents = nativeTrace && Array.isArray(nativeTrace.events) ? nativeTrace.events : [];
+    add('android.trace', 'Android Integration', 'Native metadata event trace', nativeEvents.length ? 'PASS' : 'NOT_TESTED',
+      nativeEvents.length ? nativeEvents.length + ' bounded metadata events are available.' :
+        'No native events were recorded in this session; this is not a failure.', { count: nativeEvents.length });
+
+    // 7. Settings and persistence
+    var storageOk = safe(function () { return typeof localStorage !== 'undefined' && Number.isFinite(localStorage.length); }, false);
+    add('settings.storage', 'Settings & Persistence', 'localStorage access', storageOk ? 'PASS' : 'WARNING',
+      storageOk ? 'localStorage is readable; no values were written.' : 'localStorage is unavailable or blocked.');
+    add('settings.theme', 'Settings & Persistence', 'Theme state',
+      app && ['oled', 'rams', 'nothing', 'amber', 'eink'].indexOf(app.theme) >= 0 ? 'PASS' : 'WARNING',
+      'Current theme=' + (app && app.theme || 'unset') + '.', { theme: app && app.theme || null });
+    add('settings.media_db', 'Settings & Persistence', 'Media persistence adapter', dbOk ? 'PASS' : 'WARNING',
+      dbOk ? 'Media database adapter exists; no read/write was performed.' : 'Media database adapter unavailable.');
+
+    // 8. Performance and stability
+    var navEntry = safe(function () { var x = performance.getEntriesByType('navigation'); return x && x.length ? x[0] : null; }, null);
+    var loadMs = navEntry && Number.isFinite(navEntry.loadEventEnd) ? Math.round(navEntry.loadEventEnd - navEntry.startTime) : null;
+    add('performance.navigation_timing', 'Performance & Stability', 'Navigation timing',
+      loadMs !== null && loadMs >= 0 ? 'PASS' : 'NOT_TESTED',
+      loadMs !== null ? 'Page load event completed in ' + loadMs + ' ms.' : 'Navigation timing unavailable.',
+      { loadMs: loadMs, readyState: safe(function () { return document.readyState; }, 'unknown') });
+    add('stability.runtime_errors', 'Performance & Stability', 'Observed runtime errors',
+      runtimeEvents.length ? 'WARNING' : 'PASS',
+      runtimeEvents.length ? runtimeEvents.length + ' uncaught error/rejection events observed since audit module loaded.' :
+        'No uncaught errors/rejections observed since audit module loaded.',
+      { count: runtimeEvents.length, events: runtimeEvents.slice(-20) });
+    var heap = safe(function () {
+      var m = performance.memory;
+      return m ? { usedBytes: m.usedJSHeapSize, totalBytes: m.totalJSHeapSize, limitBytes: m.jsHeapSizeLimit } : null;
+    }, null);
+    add('performance.heap', 'Performance & Stability', 'JavaScript heap telemetry', heap ? 'PASS' : 'NOT_TESTED',
+      heap ? 'Heap telemetry is available; no arbitrary threshold was applied.' : 'performance.memory is not exposed by this runtime.',
+      heap || { available: false });
+
+    // 9. Security and privacy
+    var csp = safe(function () { return document.querySelector('meta[http-equiv="Content-Security-Policy"]'); }, null);
+    var cspText = csp ? String(csp.content || safe(function () { return csp.getAttribute('content'); }, '') || '') : '';
+    var objectBlocked = /object-src\s+['"]?none['"]?/i.test(cspText);
+    var unsafeEval = /'unsafe-eval'/i.test(cspText), unsafeInline = /'unsafe-inline'/i.test(cspText);
+    add('security.csp', 'Security & Privacy', 'Content Security Policy',
+      !cspText ? 'WARNING' : (objectBlocked && !unsafeEval && !unsafeInline ? 'PASS' : 'WARNING'),
+      !cspText ? 'No CSP meta policy detected.' :
+        'CSP present; object-src none=' + objectBlocked + ', unsafe-eval=' + unsafeEval + ', unsafe-inline=' + unsafeInline + '.',
+      { present: !!cspText, objectSrcNone: objectBlocked, unsafeEval: unsafeEval, unsafeInline: unsafeInline });
+    var scripts = all('script[src]');
+    var remoteScripts = scripts.filter(function (s) {
+      return safe(function () { return new URL(s.src, location.href).origin !== location.origin; }, true);
+    });
+    add('security.script_origins', 'Security & Privacy', 'External script origins',
+      remoteScripts.length ? 'WARNING' : 'PASS',
+      remoteScripts.length ? remoteScripts.length + ' external script resources are referenced.' : 'All script[src] resources are same-origin.',
+      { inspected: scripts.length, external: remoteScripts.length });
+    add('privacy.minimization', 'Security & Privacy', 'Audit data minimization', 'PASS',
+      'Bounded metadata only; no PCM, microphone samples, or audio buffers are collected.',
+      { runtimeEventLimit: MAX_EVENTS, nativeEventLimit: 160 });
+
+    // 10. Build / CI / release
+    var provenance = safe(function () { return window.HX_BUILD_PROVENANCE || null; }, null);
+    add('build.provenance', 'Build & Release', 'Build provenance and CI', provenance ? 'PASS' : 'NOT_TESTED',
+      provenance ? 'Build provenance metadata is embedded.' : 'CI cannot be inferred from an installed APK; inspect the exact repository commit and Actions run.');
+    add('build.source_review', 'Build & Release', 'Whole-repository source review', 'NOT_TESTED',
+      'APK runtime cannot inspect all Kotlin, JNI, C++, Rust, dependencies, tests, or workflow files.');
+
+    var counts = { PASS: 0, WARNING: 0, FAIL: 0, NOT_TESTED: 0 };
+    checks.forEach(function (x) { counts[x.status] = (counts[x.status] || 0) + 1; });
+    var overall = counts.FAIL ? 'FAIL' : (counts.WARNING ? 'WARNING' : (counts.NOT_TESTED ? 'PARTIAL' : 'PASS'));
+    var report = {
+      product: 'HANAC-X Full System Intelligence Audit',
+      schemaVersion: 2,
+      generatedAt: new Date().toISOString(),
+      overall: overall,
+      summary: { total: checks.length, pass: counts.PASS, warning: counts.WARNING, fail: counts.FAIL, notTested: counts.NOT_TESTED },
+      coverage: ['Application & UI', 'Music Library', 'Radio', 'Playback & Routing', 'DSP & Sound Lab',
+        'Android Integration', 'Settings & Persistence', 'Performance & Stability', 'Security & Privacy', 'Build & Release'],
+      environment: {
+        protocol: safe(function () { return location.protocol; }, 'unknown'),
+        secureContext: safe(function () { return !!window.isSecureContext; }, false),
+        online: safe(function () { return !!navigator.onLine; }, null),
+        visibility: safe(function () { return document.visibilityState; }, 'unknown'),
+        userAgent: safe(function () { return navigator.userAgent; }, 'unknown')
+      },
+      appRuntime: {
+        currentTab: app && app.currentTab || null, sourceType: source, appPlaying: playing,
+        libraryTrackCount: songs ? songs.length : null,
+        radioFavorites: app && app.radio && Array.isArray(app.radio.favorites) ? app.radio.favorites.length : null,
+        audioContext: ctx ? { state: ctx.state, sampleRate: ctx.sampleRate || null } : null,
+        mediaElement: media ? { paused: !!media.paused, ended: !!media.ended,
+          currentTime: Number(media.currentTime || 0), readyState: media.readyState, networkState: media.networkState,
+          hasError: !!media.error } : null
+      },
+      android: android, nativeStatus: ns, nativeTrace: nativeTrace,
+      runtimeEvents: runtimeEvents.slice(-20), checks: checks,
+      limitations: [
+        'Read-only: no playback start/stop/seek, folder scan, permission request, network probe, setting change, or DSP change.',
+        'PASS verifies only the stated observable check; it does not prove audible output or end-to-end quality.',
+        'Radio endpoint reachability and physical speaker/DAC/Bluetooth output require manual testing.',
+        'Build/CI and full source review must be checked against the exact repository commit outside the APK.',
+        'Runtime errors are observed only after this audit module loads.',
+        'No PCM or raw audio is collected.'
+      ]
+    };
+    window.__HX_FULL_SYSTEM_AUDIT_REPORT = report;
+    window.__HX_AUDIO_AUDIT_REPORT = report;
+    renderReport(report);
+    return report;
+  }
+  function escapeHtml(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function renderReport(report) {
+    var summary = el('hx-audit-summary'), list = el('hx-audit-checks'), events = el('hx-audit-events'), full = el('hx-audit-report');
+    var s = report.summary;
+    if (summary) summary.textContent = 'ผลตรวจ ' + report.overall + ' · ผ่าน ' + s.pass + ' · เตือน ' + s.warning +
+      ' · พบปัญหา ' + s.fail + ' · ยังตรวจไม่ได้ ' + s.notTested + ' · รวม ' + s.total;
+    if (list) {
+      var groups = Object.create(null);
+      report.checks.forEach(function (x) { (groups[x.category] || (groups[x.category] = [])).push(x); });
+      list.innerHTML = Object.keys(groups).map(function (cat) {
+        return '<section class="flex flex-col gap-2"><h5 class="micro-label font-semibold">' + escapeHtml(cat) + '</h5>' +
+          groups[cat].map(function (x) {
+            return '<div class="aura-subsurface p-3 flex items-start justify-between gap-2"><div class="min-w-0">' +
+              '<strong class="text-xs">' + escapeHtml(x.name) + '</strong><p class="micro-label mt-1" style="color:var(--text-secondary)">' +
+              escapeHtml(x.detail) + '</p></div><span class="tnum micro-label shrink-0">' + escapeHtml(x.status) +
+              '</span></div>';
+          }).join('') + '</section>';
+      }).join('');
+    }
+    if (events) {
+      var trace = report.nativeTrace && Array.isArray(report.nativeTrace.events) ? report.nativeTrace.events : [];
+      var lines = trace.slice(-40).map(function (x) {
+        return new Date(Number(x.timeMs || 0)).toISOString() + ' ' + String(x.event || '') + ' ' +
+          String(x.detail || '').slice(0, 240) + ' mode=' + String(x.mode || '') + ' playing=' + String(!!x.playing);
+      });
+      report.runtimeEvents.forEach(function (x) { lines.push(x.at + ' ' + x.type + ' ' + x.detail); });
+      events.textContent = lines.length ? lines.join('\n') : 'No runtime/native events observed in this session.';
+    }
+    if (full) full.textContent = JSON.stringify(report, null, 2);
+  }
+  window.hxRunFullSystemAudit = runAudit;
+  window.hxCopyFullSystemAudit = function () {
+    var report = window.__HX_FULL_SYSTEM_AUDIT_REPORT || runAudit(), value = JSON.stringify(report, null, 2);
+    var fallback = function () {
+      var box = document.createElement('textarea');
+      box.value = value; box.style.position = 'fixed'; box.style.opacity = '0';
+      document.body.appendChild(box); box.select();
+      try { document.execCommand('copy'); } catch (_) {}
+      box.remove();
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(value).catch(fallback);
+    else fallback();
+  };
+  window.hxRunAudioSystemAudit = window.hxRunFullSystemAudit;
+  window.hxCopyAudioSystemAudit = window.hxCopyFullSystemAudit;
+})();

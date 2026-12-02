@@ -2,6 +2,9 @@ package com.hanacx.player
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.os.Build
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
@@ -37,7 +40,35 @@ class HanacBridge(private val ctx: Context, private val host: Host) {
         fun libraryChanged(count: Int)         // a scan finished (-1 = failed)
     }
 
-    @JavascriptInterface fun version(): Int = 7   // v7 adds bounded notification / MediaSession cover delivery
+    @JavascriptInterface fun version(): Int = 8   // v8 adds a read-only Android system snapshot
+
+    /** Read-only app/platform diagnostics. No device identifiers, file names, or file contents are returned. */
+    @JavascriptInterface fun systemSnapshot(): String = try {
+        val packageInfo = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
+        val flags = ctx.applicationInfo.flags
+        val folderCount = JSONArray(LibraryStore.foldersJson(ctx)).length()
+        val readGrantCount = ctx.contentResolver.persistedUriPermissions.count { it.isReadPermission }
+        val notificationGranted = Build.VERSION.SDK_INT < 33 ||
+            ctx.checkSelfPermission("android.permission.POST_NOTIFICATIONS") == PackageManager.PERMISSION_GRANTED
+        val recordAudioGranted = ctx.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val versionCode = if (Build.VERSION.SDK_INT >= 28) packageInfo.longVersionCode else packageInfo.versionCode.toLong()
+        JSONObject()
+            .put("available", true)
+            .put("sdkInt", Build.VERSION.SDK_INT)
+            .put("targetSdk", ctx.applicationInfo.targetSdkVersion)
+            .put("versionName", packageInfo.versionName ?: "")
+            .put("versionCode", versionCode)
+            .put("notificationPermissionGranted", notificationGranted)
+            .put("recordAudioPermissionGranted", recordAudioGranted)
+            .put("folderGrantCount", folderCount)
+            .put("persistedReadGrantCount", readGrantCount)
+            .put("allowBackupEnabled", (flags and ApplicationInfo.FLAG_ALLOW_BACKUP) != 0)
+            .put("cleartextTrafficAllowed", (flags and ApplicationInfo.FLAG_USES_CLEARTEXT_TRAFFIC) != 0)
+            .put("debuggableBuild", (flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0)
+            .toString()
+    } catch (e: Throwable) {
+        JSONObject().put("available", false).put("error", e.javaClass.simpleName).toString()
+    }
 
     /** Web-audio path: mirrors page playback so the foreground service keeps the app alive. */
     @JavascriptInterface fun nowPlaying(title: String?, artist: String?, playing: Boolean) {

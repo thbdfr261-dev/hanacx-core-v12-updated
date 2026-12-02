@@ -76,6 +76,7 @@ jobs:
       - run: node tools/test_smooth.js
       - run: node tools/test_native_bridge.js
       - run: node tools/test_library_cover_warmup.js
+      - run: node tools/test_full_system_audit.js
       - run: node tools/test_native_ui.js
       - run: node tools/test_vocal_worklet.js
       - run: node tools/test_autoeq.js

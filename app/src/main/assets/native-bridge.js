@@ -11,6 +11,7 @@
   var H = window.HanacNative = {
     available: true,
     version: safe(function () { return B.version(); }, 0),
+    systemSnapshot: function () { return JSON.parse(B.systemSnapshot()); },
     onEnded: null,                     // native-ui.js sets this: Kotlin calls it when a native track has played to the end
     dac: function () { return JSON.parse(B.dacInfo()); },
     status: function () { return JSON.parse(B.status()); },
