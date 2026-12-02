@@ -157,10 +157,15 @@ assert.ok(playbackEngine.includes('native_seek_requested'), 'native seek request
 assert.ok(playbackEngine.includes('native_seek_applied'), 'native seek completion must be traced');
 assert.match(playbackEngine, /postDelayed\(nativeSeekCommit, 150L\)/, 'Native seek requests must be coalesced');
 assert.ok(playbackImport.includes('if (!hxAudio.nativeActive) hxAudio.stopGenerators();'), 'track switch must not pause active Native facade');
+assert.ok(playbackImport.includes('function startScrubProgress(e)') && playbackImport.includes('function moveScrubProgress(e)') && playbackImport.includes('function endScrubProgress(e)'), 'mini player must support pointer drag seek');
+assert.ok(playbackImport.includes('progressScrub = null;') && playbackImport.includes('pending.media.currentTime = target'), 'drag seek must commit one final media position, not seek on every pointer move');
+assert.ok(indexHtml.includes('onpointerdown="startScrubProgress(event)"') && indexHtml.includes('onpointermove="moveScrubProgress(event)"') && indexHtml.includes('onpointerup="endScrubProgress(event)"'), 'mini player progress bar must wire touch pointer lifecycle');
+assert.ok(indexHtml.includes('touch-action: none;'), 'mini player seek track must reserve touch gestures for seeking');
 assert.ok(libraryJs.includes("(state.sourceType === 'file' || state.sourceType === 'synth')"), 'library playing state must exclude radio streams');
 assert.ok(webAudio.includes("'seeking', 'seeked'"), 'Web Audio diagnostics must trace seek lifecycle');
 assert.ok(webAudio.includes('bufferedRanges, seekableRanges'), 'Web Audio diagnostics must expose bounded buffer ranges');
 assert.ok(webAudio.includes('resumeAfterSeek') && webAudio.includes('seek_resume_rejected'), 'Web playback must attempt intent-preserving recovery after seek');
+assert.ok(webAudio.includes('if (resumeAfterSeek && state.isPlaying)'), 'Web playback must tolerate delayed pause events after seek completion');
 assert.ok(playbackImport.includes("durEl.textContent = '…'"), 'local file without duration must show loading, not LIVE');
 assert.ok(folder.includes('basePlayTrack(idx);') && folder.indexOf('basePlayTrack(idx);') < folder.indexOf('hxHydrateNativeTrackMetadata(t)'), 'SAF tag warm-up must run after playback starts');
 assert.ok(!folder.includes('bridge.fileMetadata(track.fileName, track.fileSize)'), 'play action must not synchronously read Android metadata');
