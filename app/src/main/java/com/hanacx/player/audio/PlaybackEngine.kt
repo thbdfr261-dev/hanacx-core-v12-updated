@@ -81,6 +81,7 @@ object PlaybackEngine {
 
     // ---- NATIVE path ----------------------------------------------------------------------------------------------
     @Synchronized fun playNative(uri: Uri, startMs: Long, t: String?, a: String?, bitPerfect: Boolean) {
+        recordAudit("native_play_requested", "title=" + (t ?: ""))
         if (!stopPlayerLocked()) {
             // Never open/delete the process-wide JNI engine while its previous producer may still call nWrite().
             playing = false
@@ -89,8 +90,9 @@ object PlaybackEngine {
             changed()
             return
         }
-        web?.cmd("pause")                              // silence the Web Audio path so two engines never play together
-        mode = Mode.NATIVE; playing = true; endedSent = false; lastError = ""; durationMs = 0
+        // Do not pause the page facade here: native-ui.js maps its pause() back to this same native player.
+        mode = Mode.NATIVE;
+        recordAudit("native_mode_entered"); playing = true; endedSent = false; lastError = ""; durationMs = 0
         currentUri = uri; gaplessCount = 0; nextTitle = ""; nextArtist = ""; lostSeen = false; srcBits = 0; decodeBits = 0; depthTruncated = false
         wantBitPerfect = bitPerfect
         title = t?.takeIf { it.isNotBlank() } ?: "HANAC-X"; artist = a ?: ""
