@@ -280,9 +280,13 @@
         libraryTrackCount: songs ? songs.length : null,
         radioFavorites: app && app.radio && Array.isArray(app.radio.favorites) ? app.radio.favorites.length : null,
         audioContext: ctx ? { state: ctx.state, sampleRate: ctx.sampleRate || null } : null,
-        mediaElement: media ? { paused: !!media.paused, ended: !!media.ended,
+        mediaElement: media ? { paused: !!media.paused, ended: !!media.ended, seeking: !!media.seeking,
           currentTime: Number(media.currentTime || 0), readyState: media.readyState, networkState: media.networkState,
-          hasError: !!media.error } : null
+          buffered: safe(function () { var a = []; for (var i = 0; i < media.buffered.length && i < 8; i++) a.push({ start: media.buffered.start(i), end: media.buffered.end(i) }); return a; }, []),
+          seekable: safe(function () { var a = []; for (var i = 0; i < media.seekable.length && i < 8; i++) a.push({ start: media.seekable.start(i), end: media.seekable.end(i) }); return a; }, []),
+          hasError: !!media.error } : null,
+        mediaDiagnostics: safe(function () { return window.HANAC_AUDIO_DIAGNOSTICS && window.HANAC_AUDIO_DIAGNOSTICS.snapshot ?
+          window.HANAC_AUDIO_DIAGNOSTICS.snapshot().slice(-30) : []; }, [])
       },
       android: android, nativeStatus: ns, nativeTrace: nativeTrace,
       runtimeEvents: runtimeEvents.slice(-20), checks: checks,
