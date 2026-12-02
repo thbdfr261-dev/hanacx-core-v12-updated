@@ -75,7 +75,11 @@ object PlaybackEngine {
     // ---- WEB path -------------------------------------------------------------------------------------------------
     @Synchronized fun webState(t: String?, a: String?, isPlaying: Boolean) {
         if (mode == Mode.NATIVE) return               // native owns the session while it is active
-        mode = Mode.WEB; title = t?.takeIf { it.isNotBlank() } ?: "HANAC-X"; artist = a ?: ""; playing = isPlaying
+        val nextTitle = t?.takeIf { it.isNotBlank() } ?: "HANAC-X"
+        val nextArtist = a ?: ""
+        val stateChanged = mode != Mode.WEB || title != nextTitle || artist != nextArtist || playing != isPlaying
+        mode = Mode.WEB; title = nextTitle; artist = nextArtist; playing = isPlaying
+        if (stateChanged) recordAudit("web_state", "playing=" + isPlaying + " title=" + nextTitle)
         changed()
     }
 
