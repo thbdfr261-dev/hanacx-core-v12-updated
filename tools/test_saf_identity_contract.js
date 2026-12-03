@@ -62,6 +62,11 @@ ok(nativeUi.includes('rgGeneration: 0') &&
    nativeUi.includes('latest.fileUrl !== nextUrl') &&
    nativeUi.includes('invalidateGaplessQueue(false)'),
    'stale asynchronous ReplayGain results cannot preload an obsolete next track after source changes');
+const ntResolveAt = nativeUi.indexOf('var nt = currentNextTrack()');
+const timeGateAt = nativeUi.indexOf('if (rem > lead || rem < 300) return;');
+ok(ntResolveAt >= 0 && timeGateAt > ntResolveAt &&
+   nativeUi.indexOf('S.preloadedUrl && S.preloadedUrl !== nt.fileUrl') < timeGateAt,
+   'stale preloaded next tracks are invalidated before a backward-seek/time-window early return');
 const nativePageTest = read('tools/test_native_page.js');
 ok(nativePageTest.includes('stale ReplayGain result') &&
    nativePageTest.includes('pending.resolve(3.5)') &&
