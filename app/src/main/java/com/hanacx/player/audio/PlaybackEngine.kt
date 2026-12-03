@@ -218,7 +218,7 @@ object PlaybackEngine {
         bpIntBits = if (bitPerfectActive) info[3] else 0
         // Cache the effective route, not the user's requested preference. If BP fell back,
         // a later eligible file will get another chance to negotiate the DAC format.
-        openKey = "$rate/$channels/$bp"
+        openKey = "$rate/$channels/$bp/$srcBits"
         NativeEngine.nSetPaused(!playing)
         changed()
         return true
