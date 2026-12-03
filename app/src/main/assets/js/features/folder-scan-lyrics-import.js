@@ -336,30 +336,69 @@
         await importEntries(entries, { play: true, light: entries.length > 20 });
       };
 
-      /* Android shell: tracks found by the Kotlin folder scan (HanacNative.library()). No File objects exist for them, so they are served
-         from https://appassets.androidplatform.net/saf/<name>|<size> (SafServer.kt, Range-capable) and played natively when possible. */
-      window.nativeFileUrl = it => 'https://appassets.androidplatform.net/saf/' + encodeURIComponent(it.name + '|' + it.size);
+      /* Android SAF library URLs use stable per-document IDs. Name/size remains only as a legacy fallback. */
+      window.nativeFileUrl = it => {
+        const id = String(it && it.id || '');
+        if (/^[a-f0-9]{64}$/.test(id)) {
+          return 'https://appassets.androidplatform.net/saf/id/' + id +
+            '?name=' + encodeURIComponent(it.name) + '&size=' + encodeURIComponent(it.size);
+        }
+        return 'https://appassets.androidplatform.net/saf/' + encodeURIComponent(it.name + '|' + it.size);
+      };
       window.importNativeLibrary = async function (items) {
         items = Array.isArray(items) ? items : [];
         const keyOf = (n, z) => n + '|' + z;
         const baseOf = p => String(p).replace(/\.[^/.\\]+$/, '').toLowerCase();
         const lrcs = new Map();
         items.forEach(it => { if (extOf(it.name) === 'lrc') lrcs.set(baseOf(it.path), it); });
-        const have = new Map(state.songs.filter(t => t.fileName).map(t => [keyOf(t.fileName, t.fileSize), t]));
+
+        // Prefer stable document IDs. Legacy tracks can be relinked by their full relative path;
+        // name+size fallback is allowed only when both sides are unique, never for ambiguous duplicates.
+        const haveById = new Map(state.songs.filter(t => t._nativeFileId).map(t => [String(t._nativeFileId), t]));
+        const legacyByPath = new Map(state.songs.filter(t => t.fileName && t._lrcPath).map(t => [String(t._lrcPath), t]));
+        const legacyByKey = new Map();
+        state.songs.filter(t => t.fileName && !t._nativeFileId).forEach(t => {
+          const key = keyOf(t.fileName, t.fileSize), list = legacyByKey.get(key) || [];
+          list.push(t); legacyByKey.set(key, list);
+        });
+        const itemKeyCounts = new Map();
+        items.filter(it => AUDIO_EXT.has(extOf(it.name))).forEach(it => {
+          const key = keyOf(it.name, it.size);
+          itemKeyCounts.set(key, (itemKeyCounts.get(key) || 0) + 1);
+        });
+
         const fresh = [];
         let relinked = 0, n = 0;
         for (const it of items) {
           if (!AUDIO_EXT.has(extOf(it.name))) continue;
-          const url = window.nativeFileUrl(it), old = have.get(keyOf(it.name, it.size));
-          if (old) { if (old.isFile && old.fileUrl !== url) { old.fileUrl = url; old._nativeSaf = true; relinked++; } continue; }   // revive a track whose blob: URL died with the last session
-          const ext = extOf(it.name).toUpperCase(), parts = it.path.split('/');
+          const url = window.nativeFileUrl(it), key = keyOf(it.name, it.size);
+          const pathKey = baseOf(it.path);
+          const candidates = legacyByKey.get(key) || [];
+          const old = (it.id && haveById.get(String(it.id))) ||
+            legacyByPath.get(pathKey) ||
+            (itemKeyCounts.get(key) === 1 && candidates.length === 1 ? candidates[0] : null);
+          const parts = it.path.split('/');
           const folderPath = parts.length > 1 ? parts.slice(0, -1).join('/') : 'Imported Storage';
+          if (old) {
+            const changed = old.fileUrl !== url;
+            old.fileUrl = url;
+            old.fileName = it.name;
+            old.fileSize = it.size;
+            if (it.id) old._nativeFileId = String(it.id);
+            old._nativeSaf = true;
+            old._lrcPath = pathKey;
+            old._folderPath = folderPath;
+            if (changed) relinked++;
+            continue;
+          }
+          const ext = extOf(it.name).toUpperCase();
           const track = {
             id: Date.now() + n++,
             title: it.name.replace(/\.[^/.]+$/, '').replace(/^\s*\d{1,3}\s*[-._)]+\s*/, '').replace(/[._]+/g, ' ').trim() || it.name,
             artist: 'Local Audio File', album: parts.length > 1 ? parts[parts.length - 2] : 'Imported Storage',
             duration: 'FILE', durSec: 0, format: `${ext} Direct`, isFile: true, fileUrl: url,
-            fileName: it.name, fileSize: it.size, mimeType: `audio/${ext.toLowerCase()}`, _embeddedLyrics: '', _nativeSaf: true, _lrcPath: baseOf(it.path), _folderPath: folderPath
+            fileName: it.name, fileSize: it.size, _nativeFileId: it.id ? String(it.id) : '',
+            mimeType: `audio/${ext.toLowerCase()}`, _embeddedLyrics: '', _nativeSaf: true, _lrcPath: pathKey, _folderPath: folderPath
           };
           track.artworkKey = getTrackArtworkKey(track);
           const cached = state.persistedArtworkByTrackKey?.[track.artworkKey];
