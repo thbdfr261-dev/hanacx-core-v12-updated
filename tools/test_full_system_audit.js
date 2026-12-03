@@ -19,6 +19,8 @@ function fixture(options) {
     status: function () { return { mode: 'WEB', playing: true, error: '' }; },
     auditReport: function () { return { events: [] }; },
     systemSnapshot: function () { return system; },
+    playById: options.noStableId ? undefined : function () { return false; },
+    canPlayById: options.noStableId ? undefined : function () { return false; },
     library: function () { return []; }, folders: function () { return []; },
     rescan: function () {}, pickFolder: function () {}, dspMeters: function () { return []; }
   };
@@ -82,6 +84,10 @@ assert.equal(report.checks.find(x => x.id === 'playback.web_media').status, 'PAS
 assert.equal(report.checks.find(x => x.id === 'android.snapshot').status, 'PASS');
 assert.equal(report.checks.find(x => x.id === 'android.webview_version').status, 'PASS');
 assert.equal(report.checks.find(x => x.id === 'android.bridge_version').status, 'PASS');
+assert.match(report.checks.find(x => x.id === 'android.bridge_version').detail, /stable SAF identity API=available/);
+const noStableId = fixture({ noStableId: true }).context.window.hxRunFullSystemAudit();
+assert.equal(noStableId.checks.find(x => x.id === 'android.bridge_version').status, 'WARNING',
+  'bridge v9 without stable-ID methods must not be reported as fully ready');
 assert.ok(report.checks.find(x => x.id === 'android.webview_version').detail.includes('149.0.7827.5'));
 assert.equal(report.checks.find(x => x.id === 'security.backup').status, 'PASS');
 assert.ok(Array.isArray(report.appRuntime.mediaDiagnostics), 'audit must include bounded media seek diagnostics');
@@ -137,6 +143,11 @@ assert.match(nativeBridgeJs, /systemSnapshot:\s*function\s*\(\)\s*\{\s*return JS
   'JavaScript wrapper must expose Android systemSnapshot');
 assert.match(bridgeKt, /@JavascriptInterface\s+fun version\(\): Int = 9/, 'Kotlin bridge version must match v9');
 assert.match(bridgeKt, /@JavascriptInterface\s+fun systemSnapshot\(\): String/, 'Kotlin must implement systemSnapshot');
+assert.match(bridgeKt, /@JavascriptInterface\s+fun playPickedById\(/, 'Kotlin must expose stable-ID playback');
+assert.match(bridgeKt, /@JavascriptInterface\s+fun canPlayById\(/, 'Kotlin must expose stable-ID capability');
+assert.ok(bridgeKt.includes('WebView.getCurrentWebViewPackage()'), 'Android snapshot must include the active WebView package/version');
+assert.match(nativeBridgeJs, /playById:\s*function/, 'JavaScript bridge must expose stable-ID playback');
+assert.match(nativeBridgeJs, /canPlayById:\s*function/, 'JavaScript bridge must expose stable-ID capability');
 assert.match(bridgeKt, /FLAG_USES_CLEARTEXT_TRAFFIC/, 'Android snapshot must report cleartext policy');
 assert.match(manifest, /android:allowBackup="false"/, 'manifest backup policy must remain explicit');
 assert.match(manifest, /android:usesCleartextTraffic="true"/, 'manifest cleartext exception must be visible to audit');
