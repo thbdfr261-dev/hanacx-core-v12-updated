@@ -59,6 +59,12 @@ public:
         if (res != oboe::Result::OK && cfg.exclusive) { Config c2 = cfg_; c2.exclusive = false; return open(c2, render_); }
         if (res != oboe::Result::OK && cfg.intBits != 0) { Config c2 = cfg_; c2.intBits = 0; return open(c2, render_); }  // device refused int format -> float
         if (res != oboe::Result::OK) return false;
+        // Shared/mixer playback is music, not an instrument: four bursts give DSP and scheduler jitter more headroom.
+        // Keep exclusive streams unchanged to preserve their low-latency route.
+        if (stream_->getSharingMode() != oboe::SharingMode::Exclusive) {
+            const int32_t burst = stream_->getFramesPerBurst();
+            if (burst > 0) stream_->setBufferSizeInFrames(std::min(stream_->getBufferCapacityInFrames(), burst * 4));
+        }
         limiter_.prepare(stream_->getSampleRate(), stream_->getChannelCount(), cfg.ceilingDb);
         limCeilReq_.store(cfg.ceilingDb, std::memory_order_relaxed); limCeilApplied_ = cfg.ceilingDb;
         dither_.prepare(stream_->getSampleRate(), stream_->getChannelCount(), (dsp::DitherMode)cfg.ditherMode);
