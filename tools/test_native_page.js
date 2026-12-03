@@ -6,7 +6,7 @@ const root = path.resolve(__dirname, '..');
 let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS' : 'FAIL') + '  ' + m); if (!c) fails++; };
 
 const mockBridge = () => {
-  const M = window.__mock = { calls: [], playing: false, ended: false, lost: false, pos: 0, t0: 0, dur: 200000, err: '', canPlay: true, bp: false, sysVol: 0.4, dsp: null, vol: null, dither: null };
+  const M = window.__mock = { calls: [], rgResolvers: [], playing: false, ended: false, lost: false, pos: 0, t0: 0, dur: 200000, err: '', canPlay: true, bp: false, sysVol: 0.4, dsp: null, vol: null, dither: null };
   const cur = () => M.playing ? Math.min(M.pos + (performance.now() - M.t0), M.dur) : M.pos;
   const log = (n, ...a) => M.calls.push([n, ...a]);
   window.HanacBridge = {
@@ -102,6 +102,27 @@ const mockBridge = () => {
   ok((await calls('preloadNext')).length === 1, 'within fade + 6 s of the end: next file queued for the native crossfade');
   await ev(() => hxPA.gap('off')); await p.waitForTimeout(700);
   xc = await calls('setCrossfade'); ok(xc[xc.length - 1][1] === 0 && (await calls('clearNext')).length >= 1, 'mode off -> setCrossfade(0) + clearNext');
+
+  // 7c) stale ReplayGain result must not preload a track after Next changes the active source.
+  await ev(() => {
+    const M = window.__mock;
+    M.rgResolvers = [];
+    hxPA.rgDb = track => new Promise(resolve => M.rgResolvers.push({ url: track.fileUrl, resolve }));
+    window.HanacNative.version = 4;
+    M.dur = 200000; M.pos = 190000; M.t0 = performance.now(); M.playing = true; M.lost = false;
+    hxPA.gap('xfade');
+  });
+  await p.waitForTimeout(350);
+  const pendingRg = await ev(() => window.__mock.rgResolvers.map(x => x.url));
+  ok(pendingRg.length >= 1, 'crossfade starts an asynchronous ReplayGain lookup for the captured next track');
+  const preloadBeforeStaleResolve = (await calls('preloadNext')).length;
+  await ev(i => playTrackByIndex(i), idx0); await p.waitForTimeout(250);
+  await ev(() => { const pending = window.__mock.rgResolvers[0]; if (pending) pending.resolve(3.5); });
+  await p.waitForTimeout(500);
+  ok((await calls('preloadNext')).length === preloadBeforeStaleResolve &&
+     await ev(i => state.activeTrackIndex === i, idx0),
+     'late ReplayGain result from the previous track is discarded after Next/source switch');
+  await ev(() => hxPA.gap('off')); await p.waitForTimeout(300);
   await ev(() => { window.HanacNative.version = 2; });
 
   // 8) settings panel
