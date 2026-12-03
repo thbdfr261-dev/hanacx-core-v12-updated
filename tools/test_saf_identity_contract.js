@@ -67,6 +67,10 @@ ok(nativePageTest.includes('stale ReplayGain result') &&
    nativePageTest.includes('pending.resolve(3.5)') &&
    nativePageTest.includes('preloadBeforeStaleResolve'),
    'Chromium native-page harness covers Next/source-switch while ReplayGain is pending');
+ok(nativePageTest.includes('playPickedById') &&
+   nativePageTest.includes('_nativeFileId: \'stable-id\'') &&
+   nativePageTest.includes('stable document ID bridge'),
+   'Chromium native-page harness covers Native playback using a stable SAF document ID');
 
 ok(audit.includes('android.webview_version') && bridge.includes('WebView.getCurrentWebViewPackage()'),
    'System audit reports the active Android System WebView version needed to correlate Range behavior');
