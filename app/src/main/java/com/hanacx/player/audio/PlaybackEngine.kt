@@ -158,7 +158,7 @@ object PlaybackEngine {
         // In particular, do not reuse a previous bit-perfect stream for a lossy/unknown-depth track.
         val requestBitPerfect = wantBitPerfect && lossless && srcBits > 0 && !depthTruncated &&
             channels <= 2 && Build.VERSION.SDK_INT >= 34
-        val requestedKey = "$rate/$channels/$requestBitPerfect"
+        val requestedKey = "$rate/$channels/$requestBitPerfect/$srcBits"
         if (requestedKey == openKey && NativeEngine.nInfo()[6] == 0) {
             NativeEngine.nFlush()
             NativeEngine.nSetPaused(!playing)
@@ -199,10 +199,11 @@ object PlaybackEngine {
         // bit-perfect flag would otherwise leave DSP/limiter/software volume disabled even
         // though the actual stream is not the requested format. Re-open the normal path so
         // all processing is restored, then report the real route rather than the request.
+        val sinkBits = if (info[3] == 0) 32 else info[3]
         val bitPerfectRouteOk = bp && info[8] == 1 && info[2] == 0 &&
-            info[3] == intBits && info[0] == rate
+            info[3] == intBits && info[0] == rate && sinkBits >= srcBits
         if (bp && !bitPerfectRouteOk) {
-            recordAudit("bitperfect_route_fallback", "requested=${intBits}-bit/${rate}Hz actual=${info[3]}-bit/${info[0]}Hz resampled=${info[2]}")
+            recordAudit("bitperfect_route_fallback", "requested=${intBits}-bit/${rate}Hz source=${srcBits}-bit actual=${info[3]}-bit/${info[0]}Hz resampled=${info[2]}")
             NativeEngine.nClose()
             releaseRouting()
             bp = false
