@@ -20,7 +20,8 @@ object PickedFiles {
     private const val MAX = 30000
     // Legacy name|size lookup remains for files returned by the system chooser.
     // Folder-library playback uses an ID derived from the SAF document URI.
-    private val map = object : LinkedHashMap<String, Uri>() { override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Uri>?) = size > MAX }
+    // Keep every Uri for a legacy key; lookup is allowed only when exactly one document matches.
+    private val map = object : LinkedHashMap<String, LinkedHashSet<Uri>>() { override fun removeEldestEntry(e: MutableMap.MutableEntry<String, LinkedHashSet<Uri>>?) = size > MAX }
     private val idMap = object : LinkedHashMap<String, Uri>() { override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Uri>?) = size > MAX }
     private var loaded = false
 
@@ -30,14 +31,27 @@ object PickedFiles {
         try {
             val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val o = JSONObject(prefs.getString("map", "{}") ?: "{}")
-            o.keys().forEach { k -> map[k] = Uri.parse(o.getString(k)) }
+            o.keys().forEach { k ->
+                when (val stored = o.opt(k)) {
+                    is JSONArray -> {
+                        val uris = LinkedHashSet<Uri>()
+                        for (i in 0 until stored.length()) {
+                            val raw = stored.optString(i)
+                            if (raw.isNotBlank()) uris.add(Uri.parse(raw))
+                        }
+                        if (uris.isNotEmpty()) map[k] = uris
+                    }
+                    is String -> if (stored.isNotBlank()) map[k] = linkedSetOf(Uri.parse(stored)) // old preference format
+                }
+            }
             val ids = JSONObject(prefs.getString("idMap", "{}") ?: "{}")
             ids.keys().forEach { k -> idMap[k] = Uri.parse(ids.getString(k)) }
         } catch (_: Exception) {}
     }
 
     @Synchronized private fun save(ctx: Context) {
-        val o = JSONObject(); map.forEach { (k, v) -> o.put(k, v.toString()) }
+        val o = JSONObject()
+        map.forEach { (k, uris) -> o.put(k, JSONArray().apply { uris.forEach { put(it.toString()) } }) }
         val ids = JSONObject(); idMap.forEach { (k, v) -> ids.put(k, v.toString()) }
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString("map", o.toString()).putString("idMap", ids.toString()).apply()
@@ -51,7 +65,7 @@ object PickedFiles {
             try {
                 ctx.contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
                     if (c.moveToFirst()) {
-                        map["${c.getString(0)}|${c.getLong(1)}"] = u
+                        map.getOrPut("${c.getString(0)}|${c.getLong(1)}") { LinkedHashSet() }.add(u)
                         idMap[id(u)] = u
                     }
                 }
@@ -62,7 +76,7 @@ object PickedFiles {
 
     @Synchronized fun putAll(ctx: Context, items: List<LibraryStore.Item>) {
         items.forEach {
-            map["${it.name}|${it.size}"] = it.uri // backward compatibility for older page state
+            map.getOrPut("${it.name}|${it.size}") { LinkedHashSet() }.add(it.uri)
             idMap[id(it.uri)] = it.uri
         }
         save(ctx)
@@ -70,12 +84,13 @@ object PickedFiles {
 
     @Synchronized fun dropTree(ctx: Context, tree: Uri) {
         val p = "$tree/document/"
-        map.values.removeAll { it.toString().startsWith(p) }
+        map.values.forEach { uris -> uris.removeAll { it.toString().startsWith(p) } }
+        map.entries.removeAll { it.value.isEmpty() }
         idMap.values.removeAll { it.toString().startsWith(p) }
         save(ctx)
     }
 
-    @Synchronized fun find(name: String, size: Long): Uri? = map["$name|$size"]
+    @Synchronized fun find(name: String, size: Long): Uri? = map["$name|$size"]?.singleOrNull()
     @Synchronized fun findById(fileId: String): Uri? = idMap[fileId]
 
     /** Stable across rescans and app restarts for the same SAF document URI. */
