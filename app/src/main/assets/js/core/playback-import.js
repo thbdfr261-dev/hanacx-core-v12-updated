@@ -237,6 +237,7 @@
         }
 
         function switchTestSourceType(type) {
+            if (typeof window.cancelPendingRadioPlayback === 'function') window.cancelPendingRadioPlayback();
             stopBrowserCapture(true);
             hxAudio.init();
             if (hxAudio.ctx.state === 'suspended') hxAudio.ctx.resume();
