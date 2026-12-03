@@ -17,6 +17,9 @@ const importer = read('app/src/main/assets/js/features/folder-scan-lyrics-import
 const jsBridge = read('app/src/main/assets/native-bridge.js');
 const nativeUi = read('app/src/main/assets/native-ui.js');
 const audit = read('app/src/main/assets/js/features/full-system-audit.js');
+const standalone = read('app/src/main/assets/js/audio/standalone-backend.js');
+const nativePlayer = read('app/src/main/java/com/hanacx/player/audio/NativeTrackPlayer.kt');
+const playbackEngine = read('app/src/main/java/com/hanacx/player/audio/PlaybackEngine.kt');
 
 // Two documents can have identical display names and lengths but must never share an identity.
 const stableId = uri => crypto.createHash('sha256').update(uri, 'utf8').digest('hex');
@@ -76,6 +79,17 @@ ok(nativePageTest.includes('playPickedById') &&
    nativePageTest.includes('_nativeFileId: \'stable-id\'') &&
    nativePageTest.includes('stable document ID bridge'),
    'Chromium native-page harness covers Native playback using a stable SAF document ID');
+
+ok(standalone.includes('window.HanacNative') && standalone.includes("typeof h.status === 'function'") &&
+   standalone.includes("typeof h.setDsp === 'function'"),
+   'standalone Native backend recognises the APK HanacBridge -> HanacNative Oboe wrapper');
+ok(nativePlayer.includes('codec.flush(); inEos = false; outEos = false; eosFlushed = false; eos = false') &&
+   nativePlayer.includes('NativeEngine.nFlush()') && nativePlayer.includes('host.onSeekApplied(s)') &&
+   nativePlayer.includes('prodBaseMs = s; prodFrames = 0'),
+   'Native seek flushes the decoder and native ring, resets EOS state, and restarts the source timeline at the requested position');
+ok(playbackEngine.includes('pendingNativeSeekMs') && playbackEngine.includes('main.postDelayed(nativeSeekCommit, 150L)') &&
+   playbackEngine.includes('player?.seek(target)'),
+   'rapid Native seek requests are coalesced and only the final target is committed to the decoder');
 
 ok(audit.includes('android.webview_version') && bridge.includes('WebView.getCurrentWebViewPackage()'),
    'System audit reports the active Android System WebView version needed to correlate Range behavior');
