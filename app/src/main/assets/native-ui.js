@@ -188,6 +188,8 @@
     var queue = function (db) {
       S.rgPending = '';
       if (!S.active || S.preloadedUrl === nt.fileUrl) return;
+      // A ReplayGain lookup may resolve after bit-perfect became active; re-check here too.
+      if (S.st && S.st.bitPerfect) { safe(function () { H.clearNext(); }); return; }
       safe(function () { if (H.setNextReplayGain) H.setNextReplayGain(db); });   // before preloadNext: the engine uses it when the fade starts
       if (H.preloadNext(nt.fileName, nt.fileSize, { title: nt.title, artist: nt.artist })) S.preloadedUrl = nt.fileUrl;
     };
