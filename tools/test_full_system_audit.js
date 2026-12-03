@@ -186,7 +186,7 @@ assert.ok(playbackEngine.includes('val bitPerfectRouteOk = bp && info[8] == 1') 
 assert.ok(playbackEngine.includes('val reusableBitPerfectValid') && playbackEngine.includes('bitPerfectActive = reusableBitPerfectValid'), 'reused native streams must revalidate the actual route for each track');
 assert.ok(playbackEngine.includes('openKey = "$rate/$channels/$bp/$srcBits"'), 'Native stream reuse key must follow the effective route and source bit depth');
 assert.ok(nativeUi.includes("if (S.st && S.st.bitPerfect)") && nativeUi.includes("H.clearNext()"), 'Native bit-perfect mode must not preload an unverified next track into the same output format');
-assert.ok(nativeUi.includes('if (S.st && S.st.bitPerfect) { safe(function () { H.clearNext(); }); return; }') || nativeUi.includes('if (S.st && S.st.bitPerfect) {') && nativeUi.includes('S.rgPending ='), 'late ReplayGain callbacks must not enqueue gapless audio after bit-perfect is active');
+assert.ok(nativeUi.includes('A ReplayGain lookup may resolve after bit-perfect became active') && nativeUi.includes('if (S.st && S.st.bitPerfect) { safe(function () { H.clearNext(); }); return; }'), 'late ReplayGain callbacks must not enqueue gapless audio after bit-perfect is active');
 assert.ok(!/\+\s*\+\s*'/.test(nativeUi), 'Native volume panel must not contain invalid unary-plus concatenation');
 
 console.log('PASS Full System Audit: seek coalescing, native track switching, persistent SAF metadata, Android insets and Native UI');
