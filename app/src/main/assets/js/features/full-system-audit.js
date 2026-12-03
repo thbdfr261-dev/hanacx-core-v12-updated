@@ -199,7 +199,7 @@
       add('build.debuggable', 'Build & Release', 'Debuggable build flag', 'NOT_TESTED', 'Android app flags unavailable.');
     }
     add('android.bridge_version', 'Android Integration', 'Native bridge API version',
-      native && Number(native.version) >= 8 && typeof native.systemSnapshot === 'function' ? 'PASS' :
+      native && Number(native.version) >= 9 && typeof native.systemSnapshot === 'function' ? 'PASS' :
         (native && Number(native.version) > 0 ? 'WARNING' : 'NOT_TESTED'),
       native ? 'Bridge version=' + Number(native.version || 0) + '; platform snapshot API=' +
         (typeof native.systemSnapshot === 'function' ? 'available' : 'missing') + '.' : 'HanacNative wrapper is unavailable.');
