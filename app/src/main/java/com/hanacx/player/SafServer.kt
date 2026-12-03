@@ -58,10 +58,13 @@ object SafServer {
 
         override fun skip(count: Long): Long {
             if (count <= 0) return 0
-            val fakeSkipped = minOf(count, prefixRemaining)
-            prefixRemaining -= fakeSkipped
-            if (fakeSkipped == count) return fakeSkipped
-            return fakeSkipped + body.skip(count - fakeSkipped)
+            if (prefixRemaining > 0) {
+                // Chromium narrows skip results to int internally.
+                val fakeSkipped = minOf(count, prefixRemaining, Int.MAX_VALUE.toLong())
+                prefixRemaining -= fakeSkipped
+                return fakeSkipped
+            }
+            return body.skip(count)
         }
 
         override fun available(): Int {
