@@ -45,7 +45,9 @@ object SafServer {
             }
             if (start > end || start >= total) { afd.close(); return status(416, "range not satisfiable") }
             val fis = afd.createInputStream()                          // closing it also closes the descriptor
-            fis.channel.position(afd.startOffset + start)
+            // AssetFileDescriptor.AutoCloseInputStream already advances to startOffset in its constructor.
+            // Apply only the HTTP Range offset here; adding startOffset again double-skips subsection-backed SAF files.
+            fis.channel.position(start)
             val len = end - start + 1
             val ext = name.substringAfterLast('.', "").lowercase()
             val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
