@@ -22,6 +22,7 @@ const writes = [];
 const persisted = new Map();
 let onlineLookups = 0;
 let rangeReads = 0;
+let flakyFailFirstRange = true;
 let rendered = 0;
 const context = {
   state,
@@ -37,7 +38,9 @@ const context = {
   getTrackArtworkKey: t => [t.title, t.artist, t.album].join('::'),
   readLocalAudioMetadata: async file => file.name === 'with-art.flac'
     ? { title: 'Tagged title', artist: 'Tagged artist', album: 'Tagged album', lyrics: '', artworkBlob: new Blob(['cover-bytes'], { type: 'image/jpeg' }) }
-    : { title: '', artist: '', album: '', lyrics: '', artworkBlob: null },
+    : file.name === 'flaky.flac'
+      ? { title: 'Recovered title', artist: 'Recovered artist', album: 'Recovered album', lyrics: '', artworkBlob: new Blob(['recovered-cover'], { type: 'image/jpeg' }) }
+      : { title: '', artist: '', album: '', lyrics: '', artworkBlob: null },
   lookupTrackArtwork: async () => { onlineLookups++; },
   renderApp: () => { rendered++; },
   syncMiniPlayerCover: () => {},
@@ -53,6 +56,10 @@ const context = {
   URL: { createObjectURL: () => 'blob:embedded-cover' },
   fetch: async (url, options) => {
     rangeReads++;
+    if (String(url).includes('/flaky.flac') && flakyFailFirstRange) {
+      flakyFailFirstRange = false;
+      return { status: 503, headers: { get: () => null }, body: null };
+    }
     const range = options.headers.Range;
     const match = /^bytes=(\d+)-(\d+)$/.exec(range);
     const start = Number(match[1]), end = Number(match[2]);
@@ -93,6 +100,20 @@ vm.runInContext(source, context, { filename: 'library-cover-warmup.js' });
   assert.equal(reopened.artworkUrl, 'blob:embedded-cover', 'cached artwork restores after app restart');
   assert.equal(rangeReads, readsAfterFirstWarm, 'reopened track does not fetch audio ranges again');
   assert.equal(onlineLookups, 0, 'cached artwork avoids another online lookup');
+
+  // A transient SAF error must not permanently mark metadata as checked.
+  const flaky = { ...track, id: 44, title: 'flaky', artist: 'Local Audio File', album: 'Imported Storage',
+    fileName: 'flaky.flac', fileUrl: 'https://appassets.androidplatform.net/saf/flaky.flac%7C1024',
+    artworkUrl: '', artworkKey: '', _metadataCacheChecked: false };
+  state.songs.push(flaky);
+  await context.window.hxWarmLibraryTrack(flaky);
+  assert.equal(flaky._metadataCacheChecked, false, 'failed Range read remains retryable');
+  const readsAfterTransientFailure = rangeReads;
+  await context.window.hxWarmLibraryTrack(flaky);
+  assert.equal(flaky._metadataCacheChecked, true, 'successful retry marks metadata checked');
+  assert.equal(flaky.title, 'Recovered title');
+  assert.equal(flaky.artworkUrl, 'blob:embedded-cover');
+  assert.ok(rangeReads > readsAfterTransientFailure, 'warm-up retries SAF after a transient Range failure');
 
   const withoutArt = { ...track, id: 42, title: 'No art', artist: 'Local Audio File', album: 'Imported Storage',
     fileName: 'without-art.flac', fileUrl: 'https://appassets.androidplatform.net/saf/without-art.flac%7C1024',
