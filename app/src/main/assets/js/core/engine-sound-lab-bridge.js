@@ -28,6 +28,18 @@
             return idbPromise;
         }
 
+        async function idbGet(storeName, key) {
+            try {
+                const db = await openMediaDb();
+                return await new Promise((resolve, reject) => {
+                    const tx = db.transaction(storeName, 'readonly');
+                    const request = tx.objectStore(storeName).get(key);
+                    request.onsuccess = () => resolve(request.result);
+                    request.onerror = () => reject(request.error);
+                });
+            } catch (_) { return undefined; }
+        }
+
         async function idbPut(storeName, key, val) {
             try {
                 const db = await openMediaDb();
@@ -54,6 +66,7 @@
 
         // Public bridge for the outer UI script; database internals remain module-scoped.
         window.AURA_MEDIA_DB = Object.freeze({
+            get: (storeName, key) => idbGet(storeName, key),
             put: (storeName, key, value) => idbPut(storeName, key, value),
             delete: (storeName, key) => idbDelete(storeName, key)
         });

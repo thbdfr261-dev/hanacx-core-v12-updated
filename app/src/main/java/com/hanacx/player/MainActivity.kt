@@ -24,6 +24,10 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.WebViewAssetLoader
 import com.hanacx.player.audio.PlaybackEngine
 
@@ -33,7 +37,16 @@ class MainActivity : AppCompatActivity() {
     private lateinit var web: WebView
     private lateinit var cover: ImageView
     private var fileCb: ValueCallback<Array<Uri>>? = null
+    private var webStatusInsetPx = 0f
+    private var webNavigationInsetPx = 0f
     private val shownAt = System.currentTimeMillis()
+
+    private fun applyWebInsets() {
+        if (!::web.isInitialized) return
+        val script = "document.documentElement.style.setProperty('--hx-status-bar-inset-top', '${webStatusInsetPx}px');" +
+            "document.documentElement.style.setProperty('--hx-nav-bar-inset-bottom', '${webNavigationInsetPx}px');"
+        web.evaluateJavascript(script, null)
+    }
 
     private val chooser = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val picked = WebChromeClient.FileChooserParams.parseResult(r.resultCode, r.data)
@@ -70,6 +83,14 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Draw edge-to-edge; the web UI applies its own CSS safe-area insets.
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
         PickedFiles.init(applicationContext)                      // restore the picked-file map saved by the previous run
         PlaybackEngine.init(this)
         if (Build.VERSION.SDK_INT >= 33 &&
@@ -81,6 +102,13 @@ class MainActivity : AppCompatActivity() {
             .build()
 
         web = WebView(this).apply { setBackgroundColor(Color.TRANSPARENT) }
+        ViewCompat.setOnApplyWindowInsetsListener(web) { _, insets ->
+            val density = resources.displayMetrics.density.coerceAtLeast(1f)
+            webStatusInsetPx = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top / density
+            webNavigationInsetPx = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom / density
+            applyWebInsets()
+            insets
+        }
         cover = ImageView(this).apply {
             setImageResource(R.drawable.cover)
             scaleType = ImageView.ScaleType.CENTER_CROP
@@ -90,6 +118,7 @@ class MainActivity : AppCompatActivity() {
             addView(web, lp())
             addView(cover, lp())
         })
+        ViewCompat.requestApplyInsets(web)
 
         web.addJavascriptInterface(HanacBridge(applicationContext, object : HanacBridge.Host {
             override fun pickFolder() = runOnUiThread {
@@ -119,6 +148,7 @@ class MainActivity : AppCompatActivity() {
                 SafServer.serve(applicationContext, request) ?: loader.shouldInterceptRequest(request.url)
 
             override fun onPageFinished(view: WebView, url: String) {
+                applyWebInsets()
                 val wait = maxOf(0L, 1200L - (System.currentTimeMillis() - shownAt))
                 cover.postDelayed({
                     cover.animate().alpha(0f).setDuration(400).withEndAction { cover.visibility = View.GONE }.start()

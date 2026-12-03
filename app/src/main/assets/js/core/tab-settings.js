@@ -5,6 +5,7 @@
             { id: 'audio', title: 'Audio Output & Generators', desc: 'Buffer size, Sample rate, แหล่งกำเนิดเสียงทดสอบ (Synth / Pink Noise / Sine Sweep)', icon: 'sliders' },
             { id: 'visuals', title: 'Theme & Appearance', desc: 'เปลี่ยน 5 ธีมวัสดุฮาร์ดแวร์, สีเน้นอิสระ, Dot-Matrix, รูปพื้นหลัง และรูปปกเพลง', icon: 'palette' },
             { id: 'matrix', title: 'Connection Matrix', desc: 'ตรวจสอบสถานะการเชื่อมต่อโค้ดจริง: เชื่อมต่อแล้ว, มีโครงสร้าง, ต้องยืนยัน, แนวคิด', icon: 'git-merge' },
+            { id: 'audit', title: 'Full System Intelligence Audit', desc: 'ตรวจทั้งแอป: UI, Library, Radio, เสียง, DSP, Android และความปลอดภัย', icon: 'activity' },
             { id: 'about', title: 'About HANAC-X', desc: 'สถาปัตยกรรมระบบเสียง, ส่งออก/นำเข้า JSON Config และล้างรูปภาพที่อัปโหลด', icon: 'cpu' }
         ];
 
@@ -55,6 +56,7 @@
                     ${state.settingsSubPage === 'audio' ? renderSettingsAudioPanel()
                       : state.settingsSubPage === 'visuals' ? renderSettingsVisualsPanel()
                       : state.settingsSubPage === 'matrix' ? renderSettingsMatrixPanel()
+                      : state.settingsSubPage === 'audit' ? renderSettingsAuditPanel()
                       : renderSettingsAboutPanel()}
                 </div>
             `;
@@ -244,6 +246,21 @@
                     </div>
                 </div>
             `;
+        }
+
+
+        function renderSettingsAuditPanel() {
+            return '<div class="flex flex-col gap-3" id="hx-full-system-audit">' +
+                '<div class="aura-card p-4 flex flex-col gap-3">' +
+                    '<div><h4 class="text-xs font-semibold">HANAC-X // FULL SYSTEM INTELLIGENCE</h4><p class="micro-label mt-1" style="color:var(--text-secondary)">10 modules · Read only · No PCM · No playback interruption</p></div>' +
+                    '<p class="micro-label" style="color:var(--text-secondary)">ตรวจสถานะแอป, UI, คลังเพลง, วิทยุ, Playback, DSP, Android, Settings, Performance, Security และ Build ตามหลักฐานจริง</p>' +
+                    '<div class="grid grid-cols-2 gap-2"><button onclick="hxRunFullSystemAudit()" class="py-3 aura-ctrl aura-accent-pill text-xs font-semibold">ตรวจสอบทั้งแอป</button><button onclick="hxCopyFullSystemAudit()" class="py-3 aura-ctrl aura-subsurface text-xs font-semibold">คัดลอก JSON</button></div>' +
+                    '<div id="hx-audit-summary" class="aura-subsurface p-3 micro-label" aria-live="polite">ยังไม่มีผลตรวจ — กดตรวจสอบทั้งแอป</div>' +
+                '</div>' +
+                '<div class="aura-card p-4 flex flex-col gap-2"><h4 class="text-xs font-semibold">MODULE CHECKS</h4><div id="hx-audit-checks" class="flex flex-col gap-3">รอเริ่มตรวจสอบ</div></div>' +
+                '<div class="aura-card p-4 flex flex-col gap-2"><h4 class="text-xs font-semibold">EVENT TRACE</h4><pre id="hx-audit-events" class="aura-subsurface p-3 micro-label whitespace-pre-wrap break-words" style="max-height:18rem;overflow:auto">ยังไม่มีข้อมูล</pre></div>' +
+                '<div class="aura-card p-4 flex flex-col gap-2"><h4 class="text-xs font-semibold">FULL JSON REPORT</h4><pre id="hx-audit-report" class="aura-subsurface p-3 micro-label whitespace-pre-wrap break-words" style="max-height:24rem;overflow:auto">กดตรวจสอบเพื่อสร้างรายงาน</pre><p class="micro-label" style="color:var(--text-muted)">PASS คือผ่านเฉพาะรายการที่ตรวจได้ · NOT_TESTED คือยังไม่มีหลักฐาน · เสียงจริงและ CI ต้องตรวจภายนอก</p></div>' +
+            '</div>';
         }
 
         function renderSettingsAboutPanel() {

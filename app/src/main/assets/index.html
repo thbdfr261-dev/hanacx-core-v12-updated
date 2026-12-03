@@ -231,7 +231,7 @@
             <!-- Interactive Progress Scrubber -->
             <div class="flex items-center gap-2.5 px-0.5">
                 <span id="mini-time-cur" class="tnum micro-label w-10 text-right" style="color: var(--text-muted);">0:00</span>
-                <div id="mini-progress-track" onclick="scrubProgress(event)" class="flex-1 h-1.5 rounded-full overflow-hidden cursor-pointer relative" style="background: var(--border-strong);">
+                <div id="mini-progress-track" onpointerdown="startScrubProgress(event)" onpointermove="moveScrubProgress(event)" onpointerup="endScrubProgress(event)" onpointercancel="cancelScrubProgress()" role="slider" aria-label="ตำแหน่งเพลง" aria-valuemin="0" aria-valuemax="100" tabindex="0" class="flex-1 h-1.5 rounded-full overflow-hidden cursor-pointer relative" style="background: var(--border-strong); touch-action: none;">
                     <div id="mini-progress-fill" class="h-full rounded-full transition-all duration-100" style="width: 0%; background: var(--accent);"></div>
                 </div>
                 <span id="mini-time-dur" class="tnum micro-label w-10" style="color: var(--text-muted);">3:42</span>
@@ -431,13 +431,13 @@
 
     <nav id="main-nav" aria-label="เมนูหลัก" class="fixed bottom-4 left-4 right-4 max-w-md mx-auto">
         <div class="aura-card-active p-1.5 grid grid-cols-4 gap-1 shadow-2xl">
-            <button onclick="switchTab('home')" id="nav-home" class="flex flex-col items-center justify-center py-2 aura-ctrl transition-all aura-accent-pill font-medium micro-label">
+            <button onclick="switchTab('library')" id="nav-library" class="flex flex-col items-center justify-center py-2 aura-ctrl transition-all aura-accent-pill font-medium micro-label">
                 <i data-lucide="house" class="w-4 h-4 mb-1"></i>
                 <span>หน้าหลัก</span>
             </button>
-            <button onclick="exploreOpen()" id="nav-explore" class="flex flex-col items-center justify-center py-2 aura-ctrl transition-all opacity-75 hover:opacity-100 font-medium micro-label">
-                <i data-lucide="layout-grid" class="w-4 h-4 mb-1"></i>
-                <span>สำรวจ</span>
+            <button onclick="switchTab('radio')" id="nav-radio" class="flex flex-col items-center justify-center py-2 aura-ctrl transition-all opacity-75 hover:opacity-100 font-medium micro-label">
+                <i data-lucide="radio" class="w-4 h-4 mb-1"></i>
+                <span>วิทยุ</span>
             </button>
             <button onclick="switchTab('dsp')" id="nav-dsp" class="flex flex-col items-center justify-center py-2 aura-ctrl transition-all opacity-75 hover:opacity-100 font-medium micro-label">
                 <i data-lucide="sliders" class="w-4 h-4 mb-1"></i>
@@ -571,6 +571,7 @@
       }
     </script>
 <script src="js/features/folder-scan-lyrics-import.js"></script>
+<script src="js/features/library-cover-warmup.js"></script>
 
 <link rel="stylesheet" href="css/patches/r47-fit.css">
 <link rel="stylesheet" href="css/patches/ql-premium.css">
@@ -721,5 +722,6 @@
 <script src="autoeq.js"></script>
 <script src="native-bridge.js"></script>
 <script src="native-ui.js"></script>
+<script src="js/features/full-system-audit.js"></script>
 </body>
 </html>

@@ -89,7 +89,9 @@
 
   // Lines for the status card. st = HanacNative.status(), s = {bp, dither}. Plain facts only.
   function statusLines(st, s) {
-    if (!st || st.mode !== 'NATIVE') return ['ไม่ได้เล่นผ่าน native'];
+    if (!st || st.mode !== 'NATIVE') return [wanted()
+      ? 'Native พร้อมใช้กับไฟล์ในคลังที่ Android อนุญาต · วิทยุ/สตรีมยังใช้ Web Audio'
+      : 'Native ปิดอยู่ · ใช้ Web Audio'];
     var L = [], devRate = st.rate | 0, src = st.srcRate | 0;
     var fmt = st.intBits ? ('PCM ' + st.intBits + '-bit int') : 'PCM float32';
     var badge = st.bitPerfect ? 'BIT-PERFECT' : (s && s.bp ? 'NATIVE (ขอ bit-perfect แต่ไม่ได้ผล)' : 'NATIVE');
@@ -99,7 +101,8 @@
     if (st.srcBits) L.push('ไฟล์ ' + st.srcBits + '-bit' + (st.lossless ? ' lossless' : ' lossy (ถอดรหัสแล้ว)') + (st.srcChannels > 2 ? ' · ' + st.srcChannels + ' ch → downmix สเตอริโอ' : ''));
     if (st.depthTruncated) L.push('⚠ codec ส่งมาน้อยกว่า ' + st.srcBits + '-bit → ไม่นับเป็น bit-perfect');
     if (st.bitPerfect) L.push('DSP / limiter / dither / volume ซอฟต์แวร์ปิดอยู่ · แถบ Volume ปรับเสียงของระบบ/DAC แทน (ไม่แตะ sample)');
-    else L.push('DSP + limiter เปิด' + (st.intBits ? ' · dither ' + ['TPDF', 'Light', 'Deep'][(s && s.dither) | 0] : ''));
+    else if (st.intBits) L.push('DSP + limiter เปิด · dither ' + ['TPDF', 'Light', 'Deep'][(s && s.dither) | 0]);
+    else L.push('DSP + limiter เปิด · PCM float32 (ไม่ใช้ Dither; จะใช้เมื่อเอาต์พุตเป็น integer 16/24-bit)');
     if (st.underruns > 0) L.push('underrun ' + st.underruns + ' ครั้ง');
     if (st.deviceLost) L.push('⚠ อุปกรณ์เสียงหลุด — กดเล่นเพื่อต่อจากตำแหน่งเดิม');
     return L;
@@ -159,6 +162,15 @@
   function xfSec() { return safe(function () { return root.hxPA && root.hxPA.xfSec ? root.hxPA.xfSec() : 4; }, 4); }
   function checkGapless() {
     if (!S.active || S.paused || S.ended || !(H.version >= 3)) return;
+    // A bit-perfect stream is negotiated for this source's exact rate/depth. Do not
+    // feed a next file of unknown decode depth into the same output stream.
+    if (cfg.bp) {
+      if (S.preloadedUrl) {
+        S.preloadedUrl = '';
+        safe(function () { H.clearNext(); });
+      }
+      return;
+    }
     var mode = gapMode();
     // native crossfade (bridge v4): tell Kotlin the length whenever it changes; 0 = plain gapless / off
     var xfMs = mode === 'xfade' && H.version >= 4 && typeof H.setCrossfade === 'function' ? Math.round(xfSec() * 1000) : 0;
@@ -176,6 +188,8 @@
     var queue = function (db) {
       S.rgPending = '';
       if (!S.active || S.preloadedUrl === nt.fileUrl) return;
+      // A ReplayGain lookup may resolve after bit-perfect became active; re-check here too.
+      if (cfg.bp || (S.st && S.st.bitPerfect)) { safe(function () { H.clearNext(); }); return; }
       safe(function () { if (H.setNextReplayGain) H.setNextReplayGain(db); });   // before preloadNext: the engine uses it when the fade starts
       if (H.preloadNext(nt.fileName, nt.fileSize, { title: nt.title, artist: nt.artist })) S.preloadedUrl = nt.fileUrl;
     };
@@ -239,7 +253,8 @@
   function paintVol(v, bp) {
     var s = volSlider(), l = volLabel();
     if (s && doc.activeElement !== s && v >= 0) s.value = String(v);
-    if (l) l.textContent = bp ? 'Volume (ระบบ / DAC)' : 'Volume (ซอฟต์แวร์)';
+    if (l) l.textContent = (bp ? 'Volume (ระบบ / DAC)' : 'Volume (ซอฟต์แวร์)') +
+      (v >= 0 ? ' · ' + Math.round(v * 100) + '%' : ' · ระดับจากระบบ');
   }
   function syncVolTarget(st) {
     var bp = !!st.bitPerfect, t = now();
@@ -292,6 +307,7 @@
       if (t && t.isFile && t.fileName && H.canPlay(t.fileName, t.fileSize) && startNative(t, String(v), 0)) return;
       if (S.active) { stopNative(); S.ended = false; }
       P.src.set.call(e, v);
+      renderStatus();
     });
     def('currentTime', function () { return S.active ? curMs() / 1000 : P.currentTime.get.call(e); }, function (v) {
       if (!S.active) { P.currentTime.set.call(e, v); return; }
@@ -357,6 +373,7 @@
       var vv = Math.min(1, Math.max(0, +v || 0));
       if (S.active && S.bpVol) safe(function () { H.setSystemVolume(vv); sysVolAt = now() + 1500; });   // bit-perfect: system volume, software gain stays as configured
       else { cfg.vol = vv; save(); if (S.active) safe(function () { H.setVolume(cfg.vol); }); }
+      paintVol(vv, !!S.bpVol);
     }
     renderStatus();
   }
@@ -365,8 +382,20 @@
   // ---- panel (rendered by the Settings template through hxNativeUI.panelHtml()) --------------------------------------------------------
   var UNMAPPED = 'ไม่ถูกส่งไป native: stage / depth / height / room (Concert Hall IR), air · Bit-perfect ปิด DSP / Speed / ReplayGain อัตโนมัติ · Gapless / Crossfade ใช้ได้ทั้ง Web และ native ถ้าไฟล์ถัดไปมีจำนวนช่องเท่ากัน (sample rate ต่างกันได้: แปลงอัตโนมัติ ยกเว้นโหมด Bit-perfect · ช่องไม่เท่ากัน → ตัดต่อเพลงตามปกติ)';
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
-  function statusHtml() { return esc(statusLines(S.active ? S.st : null, cfg).join('\n')).replace(/\n/g, '<br>'); }
-  function renderStatus() { var n = doc.getElementById('hx-native-status'); if (n) n.innerHTML = statusHtml(); }
+  function statusHtml() {
+    var st = S.active ? (S.st || { mode: 'NATIVE', intBits: 0, rate: 0, srcRate: 0 }) : null;
+    return esc(statusLines(st, cfg).join('\n')).replace(/\n/g, '<br>');
+  }
+  function renderStatus() {
+    var n = doc.getElementById('hx-native-status');
+    if (n) n.innerHTML = statusHtml();
+    var d = doc.getElementById('hx-native-dither');
+    if (d) {
+      var st = S.active && S.st && S.st.mode === 'NATIVE' ? S.st : null;
+      d.disabled = !!(st && (!st.intBits || st.bitPerfect));
+      d.title = d.disabled ? 'เอาต์พุตปัจจุบันไม่ใช้ Dither' : 'ใช้เมื่อ Native ส่งออกเป็น integer 16/24-bit';
+    }
+  }
   function panelHtml() {
     return '<div id="hx-native-panel" class="aura-card p-5 flex flex-col gap-3">' +
       '<span class="tnum micro-label font-semibold">NATIVE PLAYBACK (Oboe) · bridge v' + H.version + '</span>' +
@@ -374,9 +403,10 @@
       'เล่นไฟล์ในคลังด้วย Native (ถอดรหัสใน Kotlin → Oboe) แทน Web Audio</label>' +
       '<label class="hx-integration-control-label text-xs"><input type="checkbox" ' + (cfg.bp ? 'checked' : '') + ' onchange="hxNativeUI.set(\'bp\', this.checked)" aria-label="Bit-perfect">' +
       'Bit-perfect (Android 14+, USB DAC, ≤2 ch) — ปิด DSP / limiter / dither / volume ซอฟต์แวร์ (แถบ Volume ปรับเสียงระบบ/DAC)</label>' +
-      '<label class="hx-integration-control-label text-xs">Dither (เมื่อเอาต์พุตเป็น 16/24-bit) <select class="aura-ctrl" onchange="hxNativeUI.set(\'dither\', this.value)" aria-label="Dither">' +
+      '<label class="hx-integration-control-label text-xs">Dither (เมื่อเอาต์พุตเป็น 16/24-bit; PCM float32 ไม่ใช้ค่านี้) <select id="hx-native-dither" class="aura-ctrl" onchange="hxNativeUI.set(\'dither\', this.value)" aria-label="Dither">' +
       ['TPDF', 'Light shaped', 'Deep shaped'].map(function (n, i) { return '<option value="' + i + '"' + (cfg.dither === i ? ' selected' : '') + '>' + n + '</option>'; }).join('') + '</select></label>' +
-      '<label class="hx-integration-control-label text-xs"><span id=\"hx-native-vol-lbl\">Volume (ซอฟต์แวร์)</span> <input id=\"hx-native-vol\" type="range" min="0" max="1" step="0.01" value="' + cfg.vol + '" oninput="hxNativeUI.set(\'vol\', this.value)" aria-label="Native volume"></label>' +
+      '<div class=\"text-xs\"><span id=\"hx-native-vol-lbl\">Volume (ซอฟต์แวร์) · ' + Math.round(cfg.vol * 100) + '%</span></div>' +
+      '<label class="hx-integration-control-label text-xs"><input id="hx-native-vol" type="range" min="0" max="1" step="0.01" value="' + cfg.vol + '" oninput="hxNativeUI.set(\'vol\', this.value)" aria-label="Native volume"></label>' +
       '<div id="hx-native-status" class="text-xs" style="color:var(--text-secondary)">' + statusHtml() + '</div>' +
       '<p class="micro-label" style="color:var(--text-secondary)">' + esc(UNMAPPED) + '</p></div>';
   }

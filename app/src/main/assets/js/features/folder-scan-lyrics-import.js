@@ -353,19 +353,46 @@
           const url = window.nativeFileUrl(it), old = have.get(keyOf(it.name, it.size));
           if (old) { if (old.isFile && old.fileUrl !== url) { old.fileUrl = url; old._nativeSaf = true; relinked++; } continue; }   // revive a track whose blob: URL died with the last session
           const ext = extOf(it.name).toUpperCase(), parts = it.path.split('/');
+          const folderPath = parts.length > 1 ? parts.slice(0, -1).join('/') : 'Imported Storage';
           const track = {
             id: Date.now() + n++,
             title: it.name.replace(/\.[^/.]+$/, '').replace(/^\s*\d{1,3}\s*[-._)]+\s*/, '').replace(/[._]+/g, ' ').trim() || it.name,
             artist: 'Local Audio File', album: parts.length > 1 ? parts[parts.length - 2] : 'Imported Storage',
             duration: 'FILE', durSec: 0, format: `${ext} Direct`, isFile: true, fileUrl: url,
-            fileName: it.name, fileSize: it.size, mimeType: `audio/${ext.toLowerCase()}`, _embeddedLyrics: '', _nativeSaf: true, _lrcPath: baseOf(it.path)
+            fileName: it.name, fileSize: it.size, mimeType: `audio/${ext.toLowerCase()}`, _embeddedLyrics: '', _nativeSaf: true, _lrcPath: baseOf(it.path), _folderPath: folderPath
           };
           track.artworkKey = getTrackArtworkKey(track);
           const cached = state.persistedArtworkByTrackKey?.[track.artworkKey];
           if (cached) { track.artworkUrl = cached; state.customCovers[String(track.id)] = cached; }
           fresh.push(track);
         }
-        if (fresh.length) { state.songs.unshift(...fresh); state.isScanned = true; state.librarySubTab = 'songs'; }
+        if (fresh.length) {
+          state.songs.unshift(...fresh);
+          state.isScanned = true;
+          state.librarySubTab = 'songs';
+
+          // Keep Android SAF folder counts/bytes aligned with the browser folder-import path.
+          const folderTotals = new Map();
+          fresh.forEach(track => {
+            const path = track._folderPath || 'Imported Storage';
+            const row = folderTotals.get(path) || { count: 0, bytes: 0 };
+            row.count += 1;
+            row.bytes += Math.max(0, Number(track.fileSize) || 0);
+            folderTotals.set(path, row);
+          });
+          folderTotals.forEach((total, path) => {
+            const at = state.folders.findIndex(folder => folder.path === path);
+            const old = at >= 0 ? state.folders[at] : null;
+            const previousBytes = old ? (Number(old._bytes) || 0) : 0;
+            const row = {
+              path,
+              count: (old ? (Number(old.count) || 0) : 0) + total.count,
+              _bytes: previousBytes + total.bytes,
+              size: fmtBytes(previousBytes + total.bytes)
+            };
+            if (at >= 0) state.folders[at] = row; else state.folders.push(row);
+          });
+        }
         if (fresh.length || relinked) { renderApp(); showToast(`โฟลเดอร์เพลง: เพิ่ม ${fresh.length} • เชื่อมใหม่ ${relinked} รายการ`); }
         // lyrics: .lrc next to the song (same folder + base name), read through the same server
         for (let i = 0; i < fresh.length; i++) {
@@ -379,6 +406,17 @@
         }
         if (fresh.length) renderApp();
         return { added: fresh.length, relinked };
+      };
+
+      /**
+       * Hydrate one Android SAF track on first selection. The bridge reads only metadata
+       * (plus a bounded tag prefix), never PCM. Large folder scans remain lightweight.
+       */
+      // Compatibility wrapper: this path is asynchronous and never blocks the play-button tap.
+      window.hxHydrateNativeTrackMetadata = function (track) {
+        if (!track || !track._nativeSaf) return Promise.resolve(false);
+        if (typeof window.hxWarmLibraryTrack !== 'function') return Promise.resolve(false);
+        return window.hxWarmLibraryTrack(track);
       };
 
       /* ------------------------------------------------------------------
@@ -736,9 +774,18 @@
       // Fetch lyrics when a song starts playing; refresh the panel when the drawer opens.
       const basePlayTrack = window.playTrackByIndex;
       window.playTrackByIndex = function (idx) {
-        basePlayTrack(idx);
         const t = state.songs[idx];
-        if (t) ensureTrackLyrics(t);
+        // Start playback first; embedded tags/artwork may take time to parse.
+        basePlayTrack(idx);
+        if (t && t._nativeSaf) {
+          Promise.resolve(window.hxHydrateNativeTrackMetadata(t)).then(() => {
+            if (state.songs[state.activeTrackIndex] === t) {
+              if (typeof showMiniPlayer === 'function') showMiniPlayer(t.title, `${t.artist} • ${t.format}`);
+              if (state.currentTab === 'library') renderApp();
+            }
+            ensureTrackLyrics(t);
+          }).catch(() => ensureTrackLyrics(t));
+        } else if (t) ensureTrackLyrics(t);
       };
       const baseOpenDrawer = window.openNowPlayingDrawer;
       window.openNowPlayingDrawer = function () {

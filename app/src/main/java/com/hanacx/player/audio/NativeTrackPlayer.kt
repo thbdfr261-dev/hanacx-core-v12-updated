@@ -30,6 +30,8 @@ class NativeTrackPlayer(
         fun openOutput(rate: Int, channels: Int): Boolean
         fun onDuration(ms: Long)
         fun onError(msg: String)
+        /** Decoder accepted a seek and flushed the old queued audio. */
+        fun onSeekApplied(ms: Long) {}
         /** The queued next file started to play (audibly) with no gap; [ms] = its duration. Decoder thread. */
         fun onGaplessTrackStarted(uri: Uri, ms: Long) {}
         /** Crossfade length in ms (0 = off). Read on the decoder thread. */
@@ -239,6 +241,7 @@ class NativeTrackPlayer(
                         if (nextUri == null) nextUri = curUri
                         NativeEngine.nXfadeRgEnd(false); xfRamp = false; hopRate = 0
                         NativeEngine.nFlush(); eos = false
+                        host.onSeekApplied(s)
                         baseMs = s
                         redoUri = prev; redoMs = s
                         return null
@@ -248,6 +251,7 @@ class NativeTrackPlayer(
                     dropUntilUs = s * 1000
                     NativeEngine.nXfadeRgEnd(true); xfRamp = false         // a seek inside the new track: settle on its ReplayGain
                     NativeEngine.nFlush()                                  // also drops a captured tail / running fade inside the engine
+                    host.onSeekApplied(s)
                     xfCapturing = false; xfFinished = false; xfChecked = false; xfNext = null; prodBaseMs = s; prodFrames = 0
                     baseMs = s
                     continue

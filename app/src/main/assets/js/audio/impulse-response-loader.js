@@ -485,23 +485,23 @@
           ${fileBlock}
           <div class="cf-row">
             <label class="cf-btn ir-btn-main"><input type="file" accept="audio/*,.wav,.flac,.aif,.aiff,.ogg,.mp3,.m4a" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none" onchange="irLoad(this)">โหลดไฟล์ IR</label>
- ${!loaded && pendingMeta && !ir.busy ? `<button type="button" class="cf-btn" onclick="irRestoreNow">โหลดที่บันทึกไว้</button>` : ''}
- ${loaded ? `<button type="button" class="cf-btn" onclick="irClear">ถอด IR</button>` : ''}
+ ${!loaded && pendingMeta && !ir.busy ? `<button type="button" class="cf-btn" onclick="irRestoreNow()">โหลดที่บันทึกไว้</button>` : ''}
+ ${loaded ? `<button type="button" class="cf-btn" onclick="irClear()">ถอด IR</button>` : ''}
  </div>
  </div>
 
- ${libHtml}
+ ${libHtml()}
 
  <div class="cf-stage">
  <svg class="cf-graph" style="cursor:default;touch-action:auto" viewBox="0 0 ${W} ${H}" role="img" aria-label="กราฟความถี่ตอบสนองของไฟล์ IR ที่โหลด (0 dB = ระดับเดิม)">
- <g id="ir-g">${graphInner}</g>
+ <g id="ir-g">${graphInner()}</g>
  </svg>
  <div class="cf-legend micro-label" style="color:var(--text-secondary)">
  <span>${loaded ? `<i class="cf-sw"></i>${esc(ir.curveNote)} · ปรับเรียบ 1/6 อ็อกเทฟ` : 'กราฟจะแสดงเมื่อโหลดไฟล์'}</span>
  </div>
  </div>
 
- ${loaded ? `<button type="button" id="ir-ab" class="cf-ab" aria-pressed="false" onpointerdown="irABDown" onpointerup="irABUp" onpointerleave="irABUp" onpointercancel="irABUp" onblur="irABUp" onkeydown="irABKey(event,true)" onkeyup="irABKey(event,false)">${abLabel(on)}</button>` : ''}
+ ${loaded ? `<button type="button" id="ir-ab" class="cf-ab" aria-pressed="false" onpointerdown="irABDown()" onpointerup="irABUp()" onpointerleave="irABUp()" onpointercancel="irABUp()" onblur="irABUp()" onkeydown="irABKey(event,true)" onkeyup="irABKey(event,false)">${abLabel(on)}</button>` : ''}
 
  <div class="cf-tiles">
  ${tile('irMixPct', 'Mix', 0, 100, 1, 'แก้ห้อง/หูฟังใช้ 100% — ต่ำกว่านั้นคือผสมกับเสียงเดิม (เหมาะกับรีเวิร์บ)', fmtMix)}

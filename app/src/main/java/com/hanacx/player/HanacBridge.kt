@@ -2,16 +2,28 @@ package com.hanacx.player
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.os.Build
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.util.Base64
 import android.webkit.JavascriptInterface
 import androidx.core.content.ContextCompat
 import com.hanacx.player.audio.BitPerfectRouter
 import com.hanacx.player.audio.DspPresets
 import com.hanacx.player.audio.DspSettings
 import com.hanacx.player.audio.NativeEngine
+import com.hanacx.player.audio.NativeAnalysis
 import com.hanacx.player.audio.PlaybackEngine
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Exposed to the page as `HanacBridge` (see assets/native-bridge.js, which wraps it as `window.HanacNative`).
@@ -20,19 +32,137 @@ import org.json.JSONObject
  */
 class HanacBridge(private val ctx: Context, private val host: Host) {
 
+    private val coverGeneration = AtomicInteger()
+
     /** Things only the Activity can do. */
     interface Host {
         fun pickFolder()                       // launch ACTION_OPEN_DOCUMENT_TREE
         fun libraryChanged(count: Int)         // a scan finished (-1 = failed)
     }
 
-    @JavascriptInterface fun version(): Int = 5   // v5 adds persistent SAF library folders; v4 adds native crossfade; v3 adds gapless queue, ReplayGain, speed, and spectrum
+    @JavascriptInterface fun version(): Int = 8   // v8 adds a read-only Android system snapshot
+
+    /** Read-only app/platform diagnostics. No device identifiers, file names, or file contents are returned. */
+    @JavascriptInterface fun systemSnapshot(): String = try {
+        val packageInfo = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
+        val flags = ctx.applicationInfo.flags
+        val folderCount = JSONArray(LibraryStore.foldersJson(ctx)).length()
+        val readGrantCount = ctx.contentResolver.persistedUriPermissions.count { it.isReadPermission }
+        val notificationGranted = Build.VERSION.SDK_INT < 33 ||
+            ctx.checkSelfPermission("android.permission.POST_NOTIFICATIONS") == PackageManager.PERMISSION_GRANTED
+        val recordAudioGranted = ctx.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val versionCode = if (Build.VERSION.SDK_INT >= 28) packageInfo.longVersionCode else packageInfo.versionCode.toLong()
+        JSONObject()
+            .put("available", true)
+            .put("sdkInt", Build.VERSION.SDK_INT)
+            .put("targetSdk", ctx.applicationInfo.targetSdkVersion)
+            .put("versionName", packageInfo.versionName ?: "")
+            .put("versionCode", versionCode)
+            .put("notificationPermissionGranted", notificationGranted)
+            .put("recordAudioPermissionGranted", recordAudioGranted)
+            .put("folderGrantCount", folderCount)
+            .put("persistedReadGrantCount", readGrantCount)
+            .put("allowBackupEnabled", (flags and ApplicationInfo.FLAG_ALLOW_BACKUP) != 0)
+            .put("cleartextTrafficAllowed", (flags and ApplicationInfo.FLAG_USES_CLEARTEXT_TRAFFIC) != 0)
+            .put("debuggableBuild", (flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0)
+            .toString()
+    } catch (e: Throwable) {
+        JSONObject().put("available", false).put("error", e.javaClass.simpleName).toString()
+    }
 
     /** Web-audio path: mirrors page playback so the foreground service keeps the app alive. */
     @JavascriptInterface fun nowPlaying(title: String?, artist: String?, playing: Boolean) {
         val wasIdle = PlaybackEngine.mode == PlaybackEngine.Mode.IDLE
         PlaybackEngine.webState(title, artist, playing)
         if (playing || !wasIdle) startService()
+    }
+
+    /** Accepts a resized data URI or an HTTPS image URL from the WebView. Image work never runs on the bridge thread. */
+    @JavascriptInterface fun setCover(data: String?) {
+        val generation = coverGeneration.incrementAndGet()
+        if (data.isNullOrBlank()) {
+            PlaybackEngine.setCover(null)
+            return
+        }
+        if (data.length > MAX_COVER_BASE64_CHARS) return
+
+        Thread({
+            val bitmap = try {
+                val bytes = if (data.startsWith("url:")) {
+                    downloadHttpsImage(data.removePrefix("url:"))
+                } else {
+                    val encoded = data.substringAfter("base64,", "")
+                    if (encoded.isBlank() || encoded.length > MAX_COVER_BASE64_CHARS) null
+                    else Base64.decode(encoded, Base64.DEFAULT)
+                }
+                if (bytes != null && bytes.isNotEmpty() && bytes.size <= MAX_COVER_BYTES) decodeScaled(bytes, 512)
+                else null
+            } catch (_: Throwable) { null }
+
+            if (generation == coverGeneration.get() && bitmap != null) PlaybackEngine.setCover(bitmap)
+        }, "hx-cover-load").apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    private fun downloadHttpsImage(rawUrl: String): ByteArray? {
+        var current = try { URL(rawUrl) } catch (_: Exception) { return null }
+        for (hop in 0..3) {
+            if (!current.protocol.equals("https", ignoreCase = true)) return null
+            val connection = try { current.openConnection() as? HttpURLConnection ?: return null }
+                catch (_: Exception) { return null }
+            try {
+                connection.instanceFollowRedirects = false
+                connection.connectTimeout = 5000
+                connection.readTimeout = 5000
+                connection.useCaches = false
+                connection.requestMethod = "GET"
+                connection.setRequestProperty("Accept", "image/*")
+                val code = connection.responseCode
+                if (code in 300..399) {
+                    val location = connection.getHeaderField("Location") ?: return null
+                    current = try { URL(current, location) } catch (_: Exception) { return null }
+                    continue
+                }
+                if (code !in 200..299) return null
+                val type = connection.contentType?.substringBefore(';')?.trim()?.lowercase()
+                if (!type.isNullOrEmpty() && !type.startsWith("image/")) return null
+                if (connection.contentLengthLong > MAX_COVER_BYTES) return null
+
+                val output = ByteArrayOutputStream()
+                connection.inputStream.use { input ->
+                    val buffer = ByteArray(8192)
+                    var total = 0
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        if (total > MAX_COVER_BYTES) return null
+                        output.write(buffer, 0, count)
+                    }
+                }
+                return output.toByteArray().takeIf { it.isNotEmpty() }
+            } catch (_: Throwable) {
+                return null
+            } finally {
+                connection.disconnect()
+            }
+        }
+        return null
+    }
+
+    private fun decodeScaled(bytes: ByteArray, maxEdge: Int): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (maxOf(bounds.outWidth / sample, bounds.outHeight / sample) > maxEdge && sample < 128) sample *= 2
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
     }
 
     /** Native path: decode + Oboe. Returns false when the file was not picked through the chooser (unknown Uri). */
@@ -58,6 +188,103 @@ class HanacBridge(private val ctx: Context, private val host: Host) {
     @JavascriptInterface fun stopNative() = PlaybackEngine.stopNative()
     @JavascriptInterface fun endSession() = PlaybackEngine.endSession()
     @JavascriptInterface fun status(): String = PlaybackEngine.statusJson()
+
+    /**
+     * Reads tags for one SAF library item on demand (not during folder scans).
+     * MediaMetadataRetriever supplies common fields/artwork; the Rust parser supplies
+     * ReplayGain and embedded lyrics for supported containers. Only a bounded 512 KiB
+     * prefix is read, and no PCM/audio payload is retained.
+     */
+    @JavascriptInterface fun fileMetadata(fileName: String, size: Long): String {
+        val out = JSONObject().put("available", false)
+        val uri = PickedFiles.find(fileName, size) ?: return out.put("error", "file_not_found").toString()
+        var retriever: MediaMetadataRetriever? = null
+        try {
+            val mr = MediaMetadataRetriever()
+            retriever = mr
+            mr.setDataSource(ctx, uri)
+            fun putText(key: String, metadataKey: Int) {
+                val value = mr.extractMetadata(metadataKey)?.trim()
+                if (!value.isNullOrEmpty()) out.put(key, value)
+            }
+            putText("title", MediaMetadataRetriever.METADATA_KEY_TITLE)
+            putText("artist", MediaMetadataRetriever.METADATA_KEY_ARTIST)
+            putText("album", MediaMetadataRetriever.METADATA_KEY_ALBUM)
+            putText("albumArtist", MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)
+            putText("genre", MediaMetadataRetriever.METADATA_KEY_GENRE)
+            val duration = mr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+            if (duration != null && duration >= 0L) out.put("durationMs", duration)
+            val picture = mr.embeddedPicture
+            if (picture != null && picture.isNotEmpty() && picture.size <= MAX_METADATA_ART_BYTES) {
+                val mime = when {
+                    picture.size >= 8 && picture[0] == 0x89.toByte() && picture[1] == 0x50.toByte() &&
+                        picture[2] == 0x4e.toByte() && picture[3] == 0x47.toByte() -> "image/png"
+                    picture.size >= 3 && picture[0] == 0xff.toByte() && picture[1] == 0xd8.toByte() &&
+                        picture[2] == 0xff.toByte() -> "image/jpeg"
+                    else -> "image/jpeg"
+                }
+                out.put("pictureBase64", Base64.encodeToString(picture, Base64.NO_WRAP))
+                out.put("pictureMime", mime)
+            }
+        } catch (e: Exception) {
+            out.put("retrieverError", e.javaClass.simpleName)
+        } finally {
+            try { retriever?.release() } catch (_: Exception) {}
+        }
+
+        var tagParserAvailable = false
+        try {
+            tagParserAvailable = NativeAnalysis.available
+            if (tagParserAvailable) {
+                val tags = ctx.contentResolver.openInputStream(uri)?.use { stream ->
+                    val head = ByteArray(MAX_METADATA_HEAD_BYTES)
+                    var length = 0
+                    while (length < head.size) {
+                        val n = stream.read(head, length, head.size - length)
+                        if (n <= 0) break
+                        length += n
+                    }
+                    if (length > 0) NativeAnalysis.parseTags(head, length) else null
+                }
+                if (tags != null) {
+                    fun putTagText(key: String, value: String?) {
+                        if (out.optString(key).isBlank() && !value.isNullOrBlank()) out.put(key, value)
+                    }
+                    fun putTagNumber(key: String, value: Double?) {
+                        if (!out.has(key) && value != null && value.isFinite()) out.put(key, value)
+                    }
+                    putTagText("title", tags.title)
+                    putTagText("artist", tags.artist)
+                    putTagText("album", tags.album)
+                    putTagText("albumArtist", tags.albumArtist)
+                    putTagText("genre", tags.genre)
+                    putTagText("lyrics", tags.lyrics)
+                    if (!out.has("durationMs") && tags.durationMs != null) out.put("durationMs", tags.durationMs)
+                    putTagNumber("replayGainTrackDb", tags.replayGainTrackDb)
+                    putTagNumber("replayGainTrackPeak", tags.replayGainTrackPeak)
+                    putTagNumber("replayGainAlbumDb", tags.replayGainAlbumDb)
+                    putTagNumber("replayGainAlbumPeak", tags.replayGainAlbumPeak)
+                    out.put("tagsTruncated", tags.truncated)
+                }
+            }
+        } catch (e: Exception) {
+            out.put("tagReadError", e.javaClass.simpleName)
+        }
+        out.put("tagParserAvailable", tagParserAvailable)
+        out.put("available", out.has("title") || out.has("artist") || out.has("album") ||
+            out.has("durationMs") || out.has("pictureBase64") || out.has("replayGainTrackDb") ||
+            out.has("replayGainAlbumDb") || out.has("lyrics"))
+        return out.toString()
+    }
+
+    @JavascriptInterface fun auditReport(): String = PlaybackEngine.auditReportJson()
+
+    companion object {
+        private const val MAX_METADATA_HEAD_BYTES = 512 * 1024
+        private const val MAX_METADATA_ART_BYTES = 512 * 1024
+        private const val MAX_COVER_BYTES = 4 * 1024 * 1024
+        private const val MAX_COVER_BASE64_CHARS = MAX_COVER_BYTES * 4 / 3 + 256
+    }
 
     /** Native DSP chain. `json`: see DspSettings.fromJson (or `{"preset":"warm"}`). Returns false on bad input. Applies to native playback only. */
     @JavascriptInterface fun setDsp(json: String): Boolean = try {

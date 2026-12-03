@@ -1,0 +1,194 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const source = fs.readFileSync(path.join(__dirname, '../app/src/main/assets/js/features/full-system-audit.js'), 'utf8');
+
+function fixture(options) {
+  options = options || {};
+  const listeners = {};
+  const system = {
+    available: true, sdkInt: 35, targetSdk: 34, versionName: '1.0.0', versionCode: 1,
+    notificationPermissionGranted: true, recordAudioPermissionGranted: false,
+    folderGrantCount: 2, persistedReadGrantCount: 2, allowBackupEnabled: false,
+    cleartextTrafficAllowed: true, debuggableBuild: true
+  };
+  const native = {
+    available: true, version: 8,
+    status: function () { return { mode: 'WEB', playing: true, error: '' }; },
+    auditReport: function () { return { events: [] }; },
+    systemSnapshot: function () { return system; },
+    library: function () { return []; }, folders: function () { return []; },
+    rescan: function () {}, pickFolder: function () {}, dspMeters: function () { return []; }
+  };
+  const elements = { 'app-viewport': {} };
+  const doc = {
+    readyState: 'complete', visibilityState: 'visible', documentElement: { lang: 'th' },
+    getElementById: function (id) { return elements[id] || null; },
+    querySelectorAll: function (selector) {
+      if (selector === '#main-nav button') return [
+        { id: 'nav-library' }, { id: 'nav-radio' }, { id: 'nav-dsp' }, { id: 'nav-settings' }
+      ];
+      return [];
+    },
+    querySelector: function (selector) {
+      return selector.indexOf('Content-Security-Policy') >= 0 ?
+        { content: "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; object-src 'none'; base-uri 'self'" } : null;
+    },
+    createElement: function () { return { style: {}, select: function () {}, remove: function () {} }; },
+    body: { appendChild: function () {} }, execCommand: function () { return true; }
+  };
+  const window = {
+    HanacNative: options.noBridge ? null : native,
+    AURA_MEDIA_DB: { get: function () {}, put: function () {} },
+    AURA_RADIO: { S: {} }, HANACX_BRIDGE: { mode: 'demo', dispatch: function () {} },
+    isSecureContext: true, addEventListener: function (name, fn) { listeners[name] = fn; },
+    switchTab: function () {}, renderSettingsTab: function () {}, renderLibraryTab: function () {},
+    renderRadioTab: function () {}, fetchGlobalRadioStations: function () {}, playRadioStation: function () {},
+    importNativeLibrary: function () {}
+  };
+  const app = {
+    currentTab: 'library', sourceType: 'file', isPlaying: true, isScanned: true,
+    songs: [{ title: 'sample' }], radio: { favorites: [] }, theme: 'oled',
+    dsp: { eq10: [0,0,0,0,0,0,0,0,0,0] }
+  };
+  const hxAudio = {
+    ctx: { state: 'running', sampleRate: 48000 },
+    audioEl: { paused: false, ended: false, currentTime: 12, readyState: 4, networkState: 1, error: null },
+    syncDsp: function () {}
+  };
+  const storage = { length: 1, writes: 0, setItem: function () { this.writes++; } };
+  const context = {
+    window: window, document: doc, state: app, hxAudio: hxAudio,
+    navigator: { onLine: true, userAgent: 'test-agent', clipboard: null },
+    location: { href: 'https://appassets.androidplatform.net/assets/index.html', protocol: 'https:' },
+    performance: { getEntriesByType: function () { return [{ loadEventEnd: 120, startTime: 0 }]; } },
+    localStorage: storage, URL: URL, Date: Date, Number: Number, String: String,
+    Array: Array, Object: Object, Math: Math, JSON: JSON, isFinite: isFinite
+  };
+  vm.createContext(context);
+  vm.runInContext(source, context, { filename: 'full-system-audit.js' });
+  return { context: context, listeners: listeners, storage: storage };
+}
+
+const f = fixture();
+const report = f.context.window.hxRunFullSystemAudit();
+assert.equal(report.product, 'HANAC-X Full System Intelligence Audit');
+assert.equal(report.schemaVersion, 2);
+assert.ok(report.checks.length >= 30, 'must inspect many individual checks');
+assert.equal(report.coverage.length, 10);
+assert.equal(report.checks.find(x => x.id === 'playback.web_media').status, 'PASS');
+assert.equal(report.checks.find(x => x.id === 'android.snapshot').status, 'PASS');
+assert.equal(report.checks.find(x => x.id === 'security.backup').status, 'PASS');
+assert.ok(Array.isArray(report.appRuntime.mediaDiagnostics), 'audit must include bounded media seek diagnostics');
+assert.equal(report.checks.find(x => x.id === 'security.cleartext').status, 'WARNING');
+assert.equal(report.checks.find(x => x.id === 'build.provenance').status, 'NOT_TESTED');
+assert.equal(f.storage.writes, 0, 'audit must not write settings');
+assert.equal(report.summary.total, report.checks.length);
+assert.equal(report.summary.warning, report.checks.filter(x => x.status === 'WARNING').length);
+
+const noBridge = fixture({ noBridge: true }).context.window.hxRunFullSystemAudit();
+assert.equal(noBridge.checks.find(x => x.id === 'android.snapshot').status, 'NOT_TESTED');
+assert.equal(noBridge.checks.find(x => x.id === 'build.source_review').status, 'NOT_TESTED');
+
+f.listeners.error({ message: 'synthetic test failure', filename: 'test.js' });
+const errorReport = f.context.window.hxRunFullSystemAudit();
+assert.equal(errorReport.checks.find(x => x.id === 'stability.runtime_errors').status, 'WARNING');
+assert.match(errorReport.checks.find(x => x.id === 'stability.runtime_errors').detail, /1 uncaught/);
+
+// Static cross-layer wiring checks: these run in CI, not inside the installed APK.
+const root = path.resolve(__dirname, '..');
+function readRepoFile(relative) {
+  return fs.readFileSync(path.join(root, relative), 'utf8');
+}
+const indexHtml = readRepoFile('app/src/main/assets/index.html');
+const settingsJs = readRepoFile('app/src/main/assets/js/core/tab-settings.js');
+const nativeBridgeJs = readRepoFile('app/src/main/assets/native-bridge.js');
+const bridgeKt = readRepoFile('app/src/main/java/com/hanacx/player/HanacBridge.kt');
+const manifest = readRepoFile('app/src/main/AndroidManifest.xml');
+const ci = readRepoFile('.github/workflows/ci.yml');
+const irLoader = readRepoFile('app/src/main/assets/js/audio/impulse-response-loader.js');
+const mainActivity = readRepoFile('app/src/main/java/com/hanacx/player/MainActivity.kt');
+const coverWarmup = readRepoFile('app/src/main/assets/js/features/library-cover-warmup.js');
+const nativeTrackPlayer = readRepoFile('app/src/main/java/com/hanacx/player/audio/NativeTrackPlayer.kt');
+const playbackEngine = readRepoFile('app/src/main/java/com/hanacx/player/audio/PlaybackEngine.kt');
+const radioDirectory = readRepoFile('app/src/main/assets/js/features/radio-directory.js');
+const radioRecovery = readRepoFile('app/src/main/assets/js/features/radio-stream-recovery.js');
+const webAudio = readRepoFile('app/src/main/assets/js/core/hxaudio-engine.js');
+const dspBridge = readRepoFile('app/src/main/assets/js/core/engine-sound-lab-bridge.js');
+const playbackImport = readRepoFile('app/src/main/assets/js/core/playback-import.js');
+const libraryJs = readRepoFile('app/src/main/assets/js/core/tab-library.js');
+const folder = readRepoFile('app/src/main/assets/js/features/folder-scan-lyrics-import.js');
+const nativeUi = readRepoFile('app/src/main/assets/native-ui.js');
+const safeAreaCss = readRepoFile('app/src/main/assets/css/layering-safe-area.css');
+
+const nativeUiAt = indexHtml.indexOf('<script src="native-ui.js"></script>');
+const auditAt = indexHtml.indexOf('<script src="js/features/full-system-audit.js"></script>');
+assert.ok(nativeUiAt >= 0 && auditAt > nativeUiAt, 'audit module must load after native bridge/UI scripts');
+assert.match(settingsJs, /hxRunFullSystemAudit\(\)/, 'Settings must call the full audit entry point');
+assert.match(settingsJs, /hxCopyFullSystemAudit\(\)/, 'Settings must expose JSON copy');
+assert.match(nativeBridgeJs, /systemSnapshot:\s*function\s*\(\)\s*\{\s*return JSON\.parse\(B\.systemSnapshot\(\)\);\s*\}/,
+  'JavaScript wrapper must expose Android systemSnapshot');
+assert.match(bridgeKt, /@JavascriptInterface\s+fun version\(\): Int = 8/, 'Kotlin bridge version must match v8');
+assert.match(bridgeKt, /@JavascriptInterface\s+fun systemSnapshot\(\): String/, 'Kotlin must implement systemSnapshot');
+assert.match(bridgeKt, /FLAG_USES_CLEARTEXT_TRAFFIC/, 'Android snapshot must report cleartext policy');
+assert.match(manifest, /android:allowBackup="false"/, 'manifest backup policy must remain explicit');
+assert.match(manifest, /android:usesCleartextTraffic="true"/, 'manifest cleartext exception must be visible to audit');
+assert.match(manifest, /FOREGROUND_SERVICE_MEDIA_PLAYBACK/, 'media playback foreground permission must remain declared');
+assert.match(radioDirectory, /window\.playRadioStation\s*=/, 'Radio playback handler must be present');
+assert.match(radioRecovery, /window\.AURA_RADIO\s*=/, 'Radio stream recovery export must be present');
+assert.match(webAudio, /syncDsp\s*\(/, 'Web Audio DSP sync entry point must be present');
+assert.match(dspBridge, /window\.HANACX_BRIDGE\s*=/, 'unified DSP bridge must be present');
+assert.match(ci, /node tools\/test_full_system_audit\.js/, 'full audit test must run in CI');
+
+assert.ok(indexHtml.includes('id="nav-library"'), 'Home navigation must use the library tab ID');
+assert.ok(indexHtml.includes('onclick="switchTab(\'radio\')" id="nav-radio"'), 'Radio navigation must target the radio tab');
+assert.ok(!indexHtml.includes('id="nav-home"') && !indexHtml.includes('id="nav-explore"'), 'legacy mismatched navigation IDs must not return');
+assert.ok(irLoader.includes('${libHtml()}'), 'IR library renderer must be invoked');
+assert.ok(irLoader.includes('${graphInner()}'), 'IR graph renderer must be invoked');
+assert.ok(irLoader.includes('onclick="irRestoreNow()"'), 'IR restore button must invoke its handler');
+assert.ok(irLoader.includes('onclick="irClear()"'), 'IR unload button must invoke its handler');
+assert.ok(irLoader.includes('onpointerdown="irABDown()"'), 'IR A/B pointer handler must be invoked');
+assert.ok(mainActivity.includes('WindowCompat.setDecorFitsSystemWindows(window, false)'), 'Android host must enable edge-to-edge');
+assert.ok(coverWarmup.includes('Warm the currently selected track and its successor'), 'cover warm-up must prioritize active and next tracks');
+assert.ok(nativeTrackPlayer.includes('fun onSeekApplied(ms: Long)'), 'native decoder must expose seek completion evidence');
+assert.ok(nativeTrackPlayer.includes('host.onSeekApplied(s)'), 'native decoder must report flushed seek targets');
+assert.ok(playbackEngine.includes('native_seek_requested'), 'native seek requests must be traced');
+assert.ok(playbackEngine.includes('native_decoder_stop_wait') && playbackEngine.includes('old.join(1500)'), 'Native decoder shutdown must report its wait without risking concurrent JNI producers');
+assert.ok(playbackEngine.includes('native_seek_applied'), 'native seek completion must be traced');
+assert.match(playbackEngine, /postDelayed\(nativeSeekCommit, 150L\)/, 'Native seek requests must be coalesced');
+assert.ok(playbackImport.includes('if (!hxAudio.nativeActive) hxAudio.stopGenerators();'), 'track switch must not pause active Native facade');
+assert.ok(playbackImport.includes('function startScrubProgress(e)') && playbackImport.includes('function moveScrubProgress(e)') && playbackImport.includes('function endScrubProgress(e)'), 'mini player must support pointer drag seek');
+assert.ok(playbackImport.includes('progressScrub = null;') && playbackImport.includes('pending.media.currentTime = target'), 'drag seek must commit one final media position, not seek on every pointer move');
+assert.ok(playbackImport.includes('if (progressScrub) return;') && playbackImport.includes('if (state.isPlaying) state.virtualTime += 0.25'), 'paused playback must show the actual seek position without advancing virtual time');
+assert.ok(indexHtml.includes('onpointerdown="startScrubProgress(event)"') && indexHtml.includes('onpointermove="moveScrubProgress(event)"') && indexHtml.includes('onpointerup="endScrubProgress(event)"'), 'mini player progress bar must wire touch pointer lifecycle');
+assert.ok(indexHtml.includes('touch-action: none;'), 'mini player seek track must reserve touch gestures for seeking');
+assert.ok(libraryJs.includes("(state.sourceType === 'file' || state.sourceType === 'synth')"), 'library playing state must exclude radio streams');
+assert.ok(webAudio.includes("'seeking', 'seeked'"), 'Web Audio diagnostics must trace seek lifecycle');
+assert.ok(webAudio.includes('bufferedRanges, seekableRanges'), 'Web Audio diagnostics must expose bounded buffer ranges');
+assert.ok(webAudio.includes('resumeAfterSeek') && webAudio.includes('seek_resume_rejected'), 'Web playback must attempt intent-preserving recovery after seek');
+assert.ok(webAudio.includes('el.__hxSeekResumeWanted') && webAudio.includes('if ((resumeAfterSeek || el.__hxSeekResumeWanted) && state.isPlaying)'), 'Web seek must arm resume intent before asynchronous pause/seek events');
+assert.ok(webAudio.includes('sourceSwitching') && webAudio.includes('pause_ignored_source_switch') && webAudio.includes('stale_pause_ignored'), 'queued pause events from a retired media source must not stop the new source');
+assert.ok(playbackImport.includes('cancelPendingRadioPlayback') && playbackImport.includes('hxAudio.sourceSwitching = true'), 'file selection must cancel pending Radio work and mark source replacement');
+assert.ok(playbackImport.includes('playTrackRequestId') && playbackImport.includes('requestId !== playTrackRequestId'), 'stale local media play promises must not overwrite a newer play request');
+assert.ok(radioDirectory.includes('radioPlayRequestId') && radioDirectory.includes('cancelPendingRadioPlayback') && radioDirectory.includes('requestId !== radioPlayRequestId'), 'Radio async playlist resolution must reject stale play requests');
+assert.ok(playbackImport.includes("durEl.textContent = '…'"), 'local file without duration must show loading, not LIVE');
+assert.ok(folder.includes('basePlayTrack(idx);') && folder.indexOf('basePlayTrack(idx);') < folder.indexOf('hxHydrateNativeTrackMetadata(t)'), 'SAF tag warm-up must run after playback starts');
+assert.ok(!folder.includes('bridge.fileMetadata(track.fileName, track.fileSize)'), 'play action must not synchronously read Android metadata');
+assert.match(dspBridge, /get:\s*\(storeName, key\)\s*=>\s*idbGet\(storeName, key\)/, 'IndexedDB adapter must expose get');
+assert.ok(coverWarmup.includes('window.hxWarmLibraryTrack = warmOne;'), 'one-track asynchronous cache warm-up must be exposed');
+assert.ok(coverWarmup.includes('trackMeta_'), 'SAF metadata must persist by stable file identity');
+assert.ok(mainActivity.includes('WindowInsetsCompat.Type.statusBars()'), 'Android status-bar inset must be captured');
+assert.ok(mainActivity.includes("setProperty('--hx-status-bar-inset-top'"), 'WebView must receive status-bar CSS variable');
+assert.ok(safeAreaCss.includes('var(--hx-status-bar-inset-top, 0px)'), 'header safe area must use Android inset');
+assert.ok(nativeUi.includes('Math.round(cfg.vol * 100)') && nativeUi.includes('PCM float32'), 'Native controls must explain volume percentage and Dither applicability');
+assert.ok(playbackEngine.includes('lossless && srcBits > 0 && !depthTruncated'), 'Bit-perfect must be restricted to a known lossless source that the decoder did not truncate');
+assert.ok(playbackEngine.includes('sinkBits >= srcBits') && playbackEngine.includes('$srcBits'), 'Bit-perfect output must preserve source bit depth and not reuse a mismatched-depth stream');
+assert.ok(playbackEngine.includes('val bitPerfectRouteOk = bp && info[8] == 1') && playbackEngine.includes('bitperfect_route_fallback') && playbackEngine.includes('NativeEngine.nClose()'), 'A format/rate mismatch after Oboe opens must re-open the normal DSP/limiter path');
+assert.ok(playbackEngine.includes('val reusableBitPerfectValid') && playbackEngine.includes('bitPerfectActive = reusableBitPerfectValid'), 'reused native streams must revalidate the actual route for each track');
+assert.ok(playbackEngine.includes('openKey = "$rate/$channels/$bp/$srcBits"'), 'Native stream reuse key must follow the effective route and source bit depth');
+assert.ok(nativeUi.includes('if (cfg.bp) {') && nativeUi.includes('H.clearNext()'), 'Bit-perfect preference must reopen each file to negotiate its own output depth');
+assert.ok(nativeUi.includes('A ReplayGain lookup may resolve after bit-perfect became active') && nativeUi.includes('if (cfg.bp || (S.st && S.st.bitPerfect)) { safe(function () { H.clearNext(); }); return; }'), 'late ReplayGain callbacks must not enqueue gapless audio after bit-perfect is active');
+assert.ok(!/\+\s*\+\s*'/.test(nativeUi), 'Native volume panel must not contain invalid unary-plus concatenation');
+
+console.log('PASS Full System Audit: seek coalescing, native track switching, persistent SAF metadata, Android insets and Native UI');

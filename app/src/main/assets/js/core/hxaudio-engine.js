@@ -132,6 +132,8 @@
 
             // Local Audio File, Pink Noise & Sine Sweep
             audioEl: null,
+            // True while src is being replaced. Queued pause events from the old resource must not stop the new source.
+            sourceSwitching: false,
             mediaSourceNode: null,
             mediaDiagnostics: [],
             leadAudioEl: null, backingAudioEl: null,
@@ -486,8 +488,18 @@
                             sourceOrigin = u.origin;
                             sourceExtension = (u.pathname.split('.').pop() || '').toLowerCase().slice(0, 8);
                         } catch (_) {}
-                        let bufferedEnd = 0;
-                        if (el.buffered && el.buffered.length) bufferedEnd = el.buffered.end(el.buffered.length - 1);
+                        const readRanges = ranges => {
+                            const out = [];
+                            try {
+                                for (let i = 0; ranges && i < ranges.length && i < 8; i++) {
+                                    out.push({ start: Number(ranges.start(i).toFixed(3)), end: Number(ranges.end(i).toFixed(3)) });
+                                }
+                            } catch (_) {}
+                            return out;
+                        };
+                        const bufferedRanges = readRanges(el.buffered);
+                        const seekableRanges = readRanges(el.seekable);
+                        const bufferedEnd = bufferedRanges.length ? bufferedRanges[bufferedRanges.length - 1].end : 0;
                         const mediaError = el.error;
                         const item = {
                             at: Date.now(), event: eventName,
@@ -496,10 +508,10 @@
                             mediaErrorCode: mediaError ? mediaError.code : 0,
                             mediaErrorMessage: mediaError ? String(mediaError.message || '') : '',
                             networkState: el.networkState, readyState: el.readyState,
-                            paused: el.paused, ended: el.ended,
+                            paused: el.paused, ended: el.ended, seeking: !!el.seeking,
                             currentTime: Number.isFinite(el.currentTime) ? el.currentTime : 0,
                             duration: Number.isFinite(el.duration) ? el.duration : null,
-                            bufferedEnd,
+                            bufferedEnd, bufferedRanges, seekableRanges,
                             audioContextState: this.ctx ? this.ctx.state : 'unavailable'
                         };
                         this.mediaDiagnostics.push(item);
@@ -512,8 +524,26 @@
                         window.dispatchEvent(new CustomEvent('hanac-audio-diagnostic', { detail: item }));
                     } catch (_) {}
                 };
-                ['loadstart', 'loadedmetadata', 'canplay', 'playing', 'waiting', 'stalled', 'suspend', 'emptied', 'error', 'ended'].forEach(name => {
-                    el.addEventListener(name, () => record(name));
+                let resumeAfterSeek = false;
+                const resumeIfNeeded = () => {
+                    if (!resumeAfterSeek || !live() || !state.isPlaying || el.seeking || !el.paused) return;
+                    if (el.readyState < 2) return;
+                    resumeAfterSeek = false;
+                    const request = el.play();
+                    if (request && typeof request.catch === 'function') request.catch(() => {
+                        if (!live()) return;
+                        state.isPlaying = false;
+                        syncPlaybackControlState();
+                        updateHeaderVisualIndicators();
+                        record('seek_resume_rejected');
+                    });
+                };
+                ['loadstart', 'loadedmetadata', 'canplay', 'playing', 'waiting', 'stalled', 'suspend', 'emptied', 'error', 'ended', 'seeking', 'seeked'].forEach(name => {
+                    el.addEventListener(name, () => {
+                        record(name);
+                        if (name === 'seeking' && live()) resumeAfterSeek = !!(el.__hxSeekResumeWanted || (state.isPlaying && !el.paused));
+                        if (name === 'seeked' || name === 'canplay') resumeIfNeeded();
+                    });
                 });
                 el.addEventListener('play', () => {
                     if (!live()) return;
@@ -524,8 +554,31 @@
                 });
                 el.addEventListener('pause', () => {
                     if (!live()) return;
+                    // A pause task from the previous src can run after the new src has started.
+                    if (this.sourceSwitching) { record('pause_ignored_source_switch'); return; }
                     if (!['file', 'stream'].includes(state.sourceType)) return;
+                    if (!el.paused) { record('stale_pause_ignored'); return; }
+                    // Preserve the user's play intent if WebView transiently pauses while seeking.
+                    // Explicit UI pause sets state.isPlaying=false before this event and cancels recovery.
+                    if ((resumeAfterSeek || el.__hxSeekResumeWanted) && state.isPlaying) {
+                        resumeAfterSeek = true;
+                        // Some WebView builds dispatch pause after seeked; keep play intent until
+                        // the new position is ready, then explicitly resume once.
+                        resumeIfNeeded();
+                        return;
+                    }
+                    resumeAfterSeek = false;
+                    el.__hxSeekResumeWanted = false;
                     state.isPlaying = false;
+                    syncPlaybackControlState();
+                    updateHeaderVisualIndicators();
+                });
+                el.addEventListener('playing', () => {
+                    if (!live() || !['file', 'stream'].includes(state.sourceType)) return;
+                    this.sourceSwitching = false;
+                    resumeAfterSeek = false;
+                    el.__hxSeekResumeWanted = false;
+                    state.isPlaying = true;
                     syncPlaybackControlState();
                     updateHeaderVisualIndicators();
                 });
@@ -540,6 +593,8 @@
                 });
                 el.addEventListener('error', () => {
                     if (!live()) return;
+                    this.sourceSwitching = false;
+                    el.__hxSeekResumeWanted = false;
                     if (!['file', 'stream'].includes(state.sourceType)) return;
                     state.isPlaying = false;
                     syncPlaybackControlState();
