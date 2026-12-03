@@ -165,7 +165,10 @@ assert.ok(libraryJs.includes("(state.sourceType === 'file' || state.sourceType =
 assert.ok(webAudio.includes("'seeking', 'seeked'"), 'Web Audio diagnostics must trace seek lifecycle');
 assert.ok(webAudio.includes('bufferedRanges, seekableRanges'), 'Web Audio diagnostics must expose bounded buffer ranges');
 assert.ok(webAudio.includes('resumeAfterSeek') && webAudio.includes('seek_resume_rejected'), 'Web playback must attempt intent-preserving recovery after seek');
-assert.ok(webAudio.includes('if (resumeAfterSeek && state.isPlaying)'), 'Web playback must tolerate delayed pause events after seek completion');
+assert.ok(webAudio.includes('el.__hxSeekResumeWanted') && webAudio.includes('if ((resumeAfterSeek || el.__hxSeekResumeWanted) && state.isPlaying)'), 'Web seek must arm resume intent before asynchronous pause/seek events');
+assert.ok(webAudio.includes('sourceSwitching') && webAudio.includes('pause_ignored_source_switch') && webAudio.includes('stale_pause_ignored'), 'queued pause events from a retired media source must not stop the new source');
+assert.ok(playbackImport.includes('cancelPendingRadioPlayback') && playbackImport.includes('hxAudio.sourceSwitching = true'), 'file selection must cancel pending Radio work and mark source replacement');
+assert.ok(radioDirectory.includes('radioPlayRequestId') && radioDirectory.includes('cancelPendingRadioPlayback') && radioDirectory.includes('requestId !== radioPlayRequestId'), 'Radio async playlist resolution must reject stale play requests');
 assert.ok(playbackImport.includes("durEl.textContent = '…'"), 'local file without duration must show loading, not LIVE');
 assert.ok(folder.includes('basePlayTrack(idx);') && folder.indexOf('basePlayTrack(idx);') < folder.indexOf('hxHydrateNativeTrackMetadata(t)'), 'SAF tag warm-up must run after playback starts');
 assert.ok(!folder.includes('bridge.fileMetadata(track.fileName, track.fileSize)'), 'play action must not synchronously read Android metadata');
