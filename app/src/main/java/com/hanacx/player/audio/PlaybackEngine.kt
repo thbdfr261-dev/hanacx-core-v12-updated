@@ -154,35 +154,74 @@ object PlaybackEngine {
 
     /** Called on the decoder thread (the only producer), so replacing the engine here cannot race nWrite. */
     private fun openOutput(rate: Int, channels: Int): Boolean {
-        val key = "$rate/$channels/$wantBitPerfect"
-        if (key == openKey && NativeEngine.nInfo()[6] == 0) { NativeEngine.nFlush(); NativeEngine.nSetPaused(!playing); return true }   // same format, stream healthy
+        // Bit-perfect is only meaningful when the decoder preserved a known lossless source depth.
+        // In particular, do not reuse a previous bit-perfect stream for a lossy/unknown-depth track.
+        val requestBitPerfect = wantBitPerfect && lossless && srcBits > 0 && !depthTruncated &&
+            channels <= 2 && Build.VERSION.SDK_INT >= 34
+        val requestedKey = "$rate/$channels/$requestBitPerfect"
+        if (requestedKey == openKey && NativeEngine.nInfo()[6] == 0) {
+            NativeEngine.nFlush()
+            NativeEngine.nSetPaused(!playing)
+            return true
+        }
 
         releaseRouting()
-        var deviceId = 0; var intBits = 0; var bp = false
-        if (wantBitPerfect && channels <= 2 && Build.VERSION.SDK_INT >= 34) {
+        var deviceId = 0
+        var intBits = 0
+        var bp = false
+        if (requestBitPerfect) {
             val router = BitPerfectRouter(app)
             router.findUsbDac()?.let { d ->
                 dacName = d.productName.toString()
                 val attrs = router.pickBitPerfect(d, rate, channels)
                 if (attrs != null && router.applyBitPerfect(d, attrs)) {
-                    routedDac = d; deviceId = d.id; bp = true; intBits = router.intBitsFor(attrs.format.encoding)
+                    routedDac = d
+                    deviceId = d.id
+                    bp = true
+                    intBits = router.intBitsFor(attrs.format.encoding)
                 }
             }
         }
+
         var ok = NativeEngine.nOpen(rate, channels, deviceId, intBits, false, bp)
-        if (!ok && bp) { releaseRouting(); bp = false; deviceId = 0; intBits = 0; ok = NativeEngine.nOpen(rate, channels, 0, 0, false, false) }
+        if (!ok && bp) {
+            NativeEngine.nClose()
+            releaseRouting()
+            bp = false
+            deviceId = 0
+            intBits = 0
+            ok = NativeEngine.nOpen(rate, channels, 0, 0, false, false)
+        }
         if (!ok) { openKey = ""; return false }
-        // Only claim bit-perfect if the stream really came out as requested: engine says samples are untouched (i[8]), no resampling (i[2]),
-        // format and rate as routed, and the decoder did not drop bits of the source.
-        val i = NativeEngine.nInfo()
-        bitPerfectActive = bp && i[8] == 1 && i[2] == 0 && i[3] == intBits && i[0] == rate && !depthTruncated
-        bpIntBits = intBits
-        openKey = key
+
+        var info = NativeEngine.nInfo()
+        // OboeSink can internally fall back from an integer stream to float. Its caller's
+        // bit-perfect flag would otherwise leave DSP/limiter/software volume disabled even
+        // though the actual stream is not the requested format. Re-open the normal path so
+        // all processing is restored, then report the real route rather than the request.
+        val bitPerfectRouteOk = bp && info[8] == 1 && info[2] == 0 &&
+            info[3] == intBits && info[0] == rate
+        if (bp && !bitPerfectRouteOk) {
+            recordAudit("bitperfect_route_fallback", "requested=${intBits}-bit/${rate}Hz actual=${info[3]}-bit/${info[0]}Hz resampled=${info[2]}")
+            NativeEngine.nClose()
+            releaseRouting()
+            bp = false
+            deviceId = 0
+            intBits = 0
+            ok = NativeEngine.nOpen(rate, channels, 0, 0, false, false)
+            if (!ok) { openKey = ""; return false }
+            info = NativeEngine.nInfo()
+        }
+
+        bitPerfectActive = bp && bitPerfectRouteOk && !depthTruncated
+        bpIntBits = if (bitPerfectActive) info[3] else 0
+        // Cache the effective route, not the user's requested preference. If BP fell back,
+        // a later eligible file will get another chance to negotiate the DAC format.
+        openKey = "$rate/$channels/$bp"
         NativeEngine.nSetPaused(!playing)
         changed()
         return true
     }
-
     private fun releaseRouting() {
         routedDac?.let { try { BitPerfectRouter(app).clear(it) } catch (_: Exception) {} }
         routedDac = null; bitPerfectActive = false
