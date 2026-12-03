@@ -154,6 +154,7 @@ assert.ok(coverWarmup.includes('Warm the currently selected track and its succes
 assert.ok(nativeTrackPlayer.includes('fun onSeekApplied(ms: Long)'), 'native decoder must expose seek completion evidence');
 assert.ok(nativeTrackPlayer.includes('host.onSeekApplied(s)'), 'native decoder must report flushed seek targets');
 assert.ok(playbackEngine.includes('native_seek_requested'), 'native seek requests must be traced');
+assert.ok(playbackEngine.includes('native_decoder_stop_wait') && playbackEngine.includes('old.join(1500)'), 'Native decoder shutdown must report its wait without risking concurrent JNI producers');
 assert.ok(playbackEngine.includes('native_seek_applied'), 'native seek completion must be traced');
 assert.match(playbackEngine, /postDelayed\(nativeSeekCommit, 150L\)/, 'Native seek requests must be coalesced');
 assert.ok(playbackImport.includes('if (!hxAudio.nativeActive) hxAudio.stopGenerators();'), 'track switch must not pause active Native facade');
