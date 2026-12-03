@@ -230,6 +230,7 @@
     var requestGeneration = ++S.rgGeneration;
     var currentUrl = S.url;
     var nextUrl = nt.fileUrl;
+    S.rgPending = nextUrl;
     var queue = function (db) {
       // An older Promise must not clear a newer pending marker or enqueue its captured track.
       if (requestGeneration !== S.rgGeneration || S.rgPending !== nextUrl) return;
@@ -251,7 +252,6 @@
     };
 
     if (xfMs && root.hxPA && root.hxPA.rgDb) {
-      S.rgPending = nextUrl;
       try {
         var pending = root.hxPA.rgDb(nt);
         if (pending && typeof pending.then === 'function') pending.then(queue, function () { queue(NaN); });
