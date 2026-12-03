@@ -50,8 +50,16 @@
         capabilities: { stemSeparation: false, wasmBinary: false, jsWorkerFallback: true },
         stats: { ticks: 0, lastMs: 0, finite: true },
         _worker: null,
-        _hasNative() { return !!(window.flutter_inappwebview && window.flutter_inappwebview.callHandler) ||
-                              !!(window.AndroidHanacxBridge && window.AndroidHanacxBridge.postMessage); },
+        _hasNative() {
+          // This APK registers Kotlin as window.HanacBridge and native-bridge.js
+          // exposes the supported Oboe API as window.HanacNative. The old Flutter
+          // names below are retained only for compatible third-party shells.
+          const h = window.HanacNative;
+          return !!(h && h.available === true && Number(h.version) >= 9 &&
+                    typeof h.status === 'function' && typeof h.setDsp === 'function') ||
+                 !!(window.flutter_inappwebview && window.flutter_inappwebview.callHandler) ||
+                 !!(window.AndroidHanacxBridge && window.AndroidHanacxBridge.postMessage);
+        },
         _startWorker() {
           if (this._worker) return true;
           try {

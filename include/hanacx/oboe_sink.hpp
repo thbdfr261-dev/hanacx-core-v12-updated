@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstring>
 #include <functional>
 #include <memory>
 #include <vector>
@@ -96,18 +97,34 @@ public:
     void setLostHandler(std::function<void()> h) { lostHandler_ = std::move(h); }
 
     oboe::DataCallbackResult onAudioReady(oboe::AudioStream* s, void* data, int32_t frames) override {
-        const int ch = s->getChannelCount(); const int n = frames * ch;
-        if ((int)scratch_.size() < n) scratch_.resize(n);          // should not happen; capacity is preallocated
+        const int ch = s->getChannelCount();
+        if (frames <= 0 || ch <= 0 || data == nullptr) return oboe::DataCallbackResult::Continue;
+        const size_t n = (size_t)frames * (size_t)ch;
+        if (n > scratch_.size()) {
+            // Never grow a vector on Oboe's real-time thread. A callback larger than the
+            // stream's advertised capacity is an exceptional device/driver condition: emit
+            // format-correct silence and let the next callback retry without corrupting PCM.
+            const size_t bytesPerSample = cfg_.intBits == 0 ? sizeof(float)
+                : (cfg_.intBits == 16 ? sizeof(int16_t) : sizeof(int32_t));
+            std::memset(data, 0, n * bytesPerSample);
+            return oboe::DataCallbackResult::Continue;
+        }
         render_(scratch_.data(), frames, ch);
         if (cfg_.limiter) {
             const float want = limCeilReq_.load(std::memory_order_relaxed);
             if (want != limCeilApplied_) { limiter_.setCeilingDb(want); limCeilApplied_ = want; }
             limiter_.processInterleaved(scratch_.data(), frames);
+            // Final PCM guard after DSP/limiting: keep NaN/Inf out of the device and
+            // prevent an out-of-range float from becoming harsh integer wrap/clipping.
+            for (size_t i = 0; i < n; ++i) {
+                const float x = scratch_[i];
+                scratch_[i] = std::isfinite(x) ? std::max(-1.0f, std::min(1.0f, x)) : 0.0f;
+            }
         }
         { const int dm = ditherMode_.load(std::memory_order_relaxed); if (dm != appliedMode_) { dither_.setMode((dsp::DitherMode)dm); appliedMode_ = dm; } }
-        if (cfg_.intBits == 0) { std::copy(scratch_.begin(), scratch_.begin() + n, (float*)data); }
-        else if (cfg_.intBits == 16) { auto* o = (int16_t*)data; for (int i = 0; i < n; ++i) o[i] = (int16_t)quant(scratch_[i], i % ch, 16); }
-        else { auto* o = (int32_t*)data; for (int i = 0; i < n; ++i) o[i] = quant(scratch_[i], i % ch, 24) * 256; }  // 24-bit left-justified in I32 (multiply: << on negatives is UB)
+        if (cfg_.intBits == 0) { std::copy_n(scratch_.data(), n, (float*)data); }
+        else if (cfg_.intBits == 16) { auto* o = (int16_t*)data; for (size_t i = 0; i < n; ++i) o[i] = (int16_t)quant(scratch_[i], (int)(i % (size_t)ch), 16); }
+        else { auto* o = (int32_t*)data; for (size_t i = 0; i < n; ++i) o[i] = quant(scratch_[i], (int)(i % (size_t)ch), 24) * 256; }  // 24-bit left-justified in I32
         return oboe::DataCallbackResult::Continue;
     }
     void onErrorAfterClose(oboe::AudioStream*, oboe::Result) override {
@@ -118,7 +135,7 @@ public:
 private:
     int32_t quant(float x, int ch, int bits) {
         if (cfg_.dither) return dither_.quantize(x, ch, bits);
-        if (!(x == x)) return 0;
+        if (!std::isfinite(x)) return 0;
         const double sc = (double)(1u << (bits - 1)); double q = std::floor((double)x * sc + 0.5);
         if (q > sc - 1.0) q = sc - 1.0;
         if (q < -sc) q = -sc;
