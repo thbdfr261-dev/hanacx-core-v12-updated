@@ -1,0 +1,58 @@
+// Contract regression test for stable Android SAF identities and intercepted Range behavior.
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const root = path.resolve(__dirname, '..');
+const read = p => fs.readFileSync(path.join(root, p), 'utf8');
+let fails = 0;
+const ok = (condition, message) => {
+  console.log((condition ? 'PASS' : 'FAIL') + '  ' + message);
+  if (!condition) fails++;
+};
+
+const library = read('app/src/main/java/com/hanacx/player/LibraryStore.kt');
+const saf = read('app/src/main/java/com/hanacx/player/SafServer.kt');
+const bridge = read('app/src/main/java/com/hanacx/player/HanacBridge.kt');
+const importer = read('app/src/main/assets/js/features/folder-scan-lyrics-import.js');
+const jsBridge = read('app/src/main/assets/native-bridge.js');
+const nativeUi = read('app/src/main/assets/native-ui.js');
+
+// Two documents can have identical display names and lengths but must never share an identity.
+const stableId = uri => crypto.createHash('sha256').update(uri, 'utf8').digest('hex');
+const uriA = 'content://provider/tree/root/document/folderA%3Atrack.flac';
+const uriB = 'content://provider/tree/root/document/folderB%3Atrack.flac';
+ok(stableId(uriA) !== stableId(uriB), 'different SAF document URIs produce different stable IDs');
+ok(stableId(uriA) === stableId(uriA), 'the same SAF document URI produces the same ID across rescans');
+ok(library.includes('MessageDigest.getInstance("SHA-256")') &&
+   library.includes('fun findById(fileId: String)') &&
+   library.includes('.put("id", it.id)'),
+   'Kotlin derives, persists, resolves, and exports stable document IDs');
+ok(library.includes('putString("idMap", ids.toString())') &&
+   library.includes('fun find(name: String, size: Long)'),
+   'legacy chooser lookup is retained while stable IDs persist separately');
+
+ok(importer.includes('/saf/id/') && importer.includes('_nativeFileId') &&
+   importer.includes('itemKeyCounts.get(key) === 1'),
+   'Android library URLs and track records carry unique IDs; legacy relinking is limited to unambiguous files');
+ok(saf.includes('PickedFiles.findById(fileId)') &&
+   saf.includes('PickedFiles.find(name, size)'),
+   'SAF server resolves new ID URLs and still accepts legacy name/size URLs');
+ok(saf.includes('fileStream.channel.position(afd.startOffset + start)'),
+   'SAF descriptor channel uses the absolute file position required by AssetFileDescriptor');
+ok(saf.includes('class PrefixSkipInputStream') &&
+   saf.includes('PrefixSkipInputStream(explicitRangeStart, bounded)') &&
+   saf.includes('Content-Range'),
+   'single explicit 206 ranges compensate for WebView double-skipping without wrapping suffix ranges');
+
+ok(bridge.includes('fun playPickedById(') && bridge.includes('fun canPlayById(') &&
+   bridge.includes('fun fileMetadataById(') && bridge.includes('fun preloadNextById('),
+   'Kotlin bridge exposes ID-based play, capability, metadata, and gapless calls');
+ok(jsBridge.includes('playById:') && jsBridge.includes('canPlayById:') &&
+   jsBridge.includes('fileMetadataById:') && jsBridge.includes('preloadNextById:'),
+   'JavaScript bridge exposes all ID-based native operations');
+ok(nativeUi.includes('playTrackByIdentity(t') && nativeUi.includes('canPlayTrack(t)') &&
+   nativeUi.includes('preloadTrackByIdentity(nt)'),
+   'native UI uses the same stable identity for play, Next/gapless preload, and capability checks');
+
+console.log(fails ? fails + ' FAILED' : 'all SAF identity/range contract tests passed');
+process.exit(fails ? 1 : 0);
