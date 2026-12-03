@@ -547,7 +547,6 @@
                 });
                 el.addEventListener('play', () => {
                     if (!live()) return;
-                    this.sourceSwitching = false;
                     if (!['file', 'stream'].includes(state.sourceType)) return;
                     state.isPlaying = true;
                     syncPlaybackControlState();
