@@ -125,7 +125,9 @@ object PlaybackEngine {
         // Do not pause the page facade here: native-ui.js maps its pause() back to this same native player.
         mode = Mode.NATIVE;
         recordAudit("native_mode_entered"); playing = true; endedSent = false; lastError = ""; durationMs = 0
-        currentUri = uri; gaplessCount = 0; nextTitle = ""; nextArtist = ""; lostSeen = false; srcBits = 0; decodeBits = 0; depthTruncated = false
+        currentUri = uri; gaplessCount = 0; nextTitle = ""; nextArtist = ""; lostSeen = false
+        srcBits = 0; decodeBits = 0; lossless = false; depthTruncated = false
+        bitPerfectActive = false; bpIntBits = 0
         wantBitPerfect = bitPerfect
         title = t?.takeIf { it.isNotBlank() } ?: "HANAC-X"; artist = a ?: ""
         val p = NativeTrackPlayer(app, uri, startMs, object : NativeTrackPlayer.Host {
@@ -159,7 +161,14 @@ object PlaybackEngine {
         val requestBitPerfect = wantBitPerfect && lossless && srcBits > 0 && !depthTruncated &&
             channels <= 2 && Build.VERSION.SDK_INT >= 34
         val requestedKey = "$rate/$channels/$requestBitPerfect/$srcBits"
-        if (requestedKey == openKey && NativeEngine.nInfo()[6] == 0) {
+        val reusableInfo = NativeEngine.nInfo()
+        val reusableSinkBits = if (reusableInfo[3] == 0) 32 else reusableInfo[3]
+        val reusableBitPerfectValid = requestBitPerfect && reusableInfo[8] == 1 &&
+            reusableInfo[2] == 0 && reusableInfo[0] == rate && reusableSinkBits >= srcBits
+        if (requestedKey == openKey && reusableInfo[6] == 0 &&
+            (!requestBitPerfect || reusableBitPerfectValid)) {
+            bitPerfectActive = reusableBitPerfectValid
+            bpIntBits = if (bitPerfectActive) reusableInfo[3] else 0
             NativeEngine.nFlush()
             NativeEngine.nSetPaused(!playing)
             return true
