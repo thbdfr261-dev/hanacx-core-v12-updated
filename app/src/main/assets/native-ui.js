@@ -115,6 +115,22 @@
   // ===== browser part ==================================================================================================================
   var H = root.HanacNative, doc = root.document, proto = root.HTMLMediaElement.prototype;
   function safe(fn, d) { try { return fn(); } catch (e) { return d; } }
+  function canPlayTrack(t) {
+    if (!t) return false;
+    if (t._nativeFileId && typeof H.canPlayById === 'function') return !!H.canPlayById(t._nativeFileId);
+    return !!(t.fileName && H.canPlay(t.fileName, t.fileSize));
+  }
+  function playTrackByIdentity(t, opts) {
+    if (!t) return false;
+    if (t._nativeFileId && typeof H.playById === 'function') return !!H.playById(t._nativeFileId, opts);
+    return !!(t.fileName && H.playByName(t.fileName, t.fileSize, opts));
+  }
+  function preloadTrackByIdentity(t) {
+    if (!t) return false;
+    if (t._nativeFileId && typeof H.preloadNextById === 'function')
+      return !!H.preloadNextById(t._nativeFileId, { title: t.title, artist: t.artist });
+    return !!(t.fileName && H.preloadNext(t.fileName, t.fileSize, { title: t.title, artist: t.artist }));
+  }
   function now() { return root.performance && root.performance.now ? root.performance.now() : Date.now(); }
   // `state` and `hxAudio` are top-level const bindings of the page script: visible by name, but NOT properties of window.
   function getState() { try { return state; } catch (e) { return null; } }
@@ -183,7 +199,7 @@
       var st = getState(), idx = typeof root.peekNextIndex === 'function' ? root.peekNextIndex() : -1;
       return idx >= 0 && idx !== st.activeTrackIndex ? st.songs[idx] : null;      // repeat-one / end of queue: let the page handle it
     }, null);
-    if (!nt || !nt.isFile || !nt.fileUrl || nt.fileUrl === S.preloadedUrl || !nt.fileName || !H.canPlay(nt.fileName, nt.fileSize)) return;
+    if (!nt || !nt.isFile || !nt.fileUrl || nt.fileUrl === S.preloadedUrl || !(nt._nativeFileId || nt.fileName) || !canPlayTrack(nt)) return;
     if (S.rgPending === nt.fileUrl) return;                         // RG lookup for this file already running
     var queue = function (db) {
       S.rgPending = '';
@@ -191,7 +207,7 @@
       // A ReplayGain lookup may resolve after bit-perfect became active; re-check here too.
       if (cfg.bp || (S.st && S.st.bitPerfect)) { safe(function () { H.clearNext(); }); return; }
       safe(function () { if (H.setNextReplayGain) H.setNextReplayGain(db); });   // before preloadNext: the engine uses it when the fade starts
-      if (H.preloadNext(nt.fileName, nt.fileSize, { title: nt.title, artist: nt.artist })) S.preloadedUrl = nt.fileUrl;
+      if (preloadTrackByIdentity(nt)) S.preloadedUrl = nt.fileUrl;
     };
     if (xfMs && root.hxPA && root.hxPA.rgDb) { S.rgPending = nt.fileUrl; root.hxPA.rgDb(nt).then(queue, function () { queue(NaN); }); }
     else queue(NaN);
@@ -212,7 +228,7 @@
     if (el.hasAttribute('src')) { el.removeAttribute('src'); safe(function () { el.load(); }); }
   }
   function startNative(t, url, startMs) {
-    if (!H.playByName(t.fileName, t.fileSize, { startMs: startMs || 0, title: t.title, artist: t.artist, bitPerfect: cfg.bp })) return false;
+    if (!playTrackByIdentity(t, { startMs: startMs || 0, title: t.title, artist: t.artist, bitPerfect: cfg.bp })) return false;
     S.active = true; syncWebOnly(); S.track = t; S.url = url; S.paused = false; S.ended = false; S.endedFired = false; S.lost = false; S.lastErr = '';
     S.durMs = 0; S.posMs = startMs || 0; S.t0 = now(); S.seekAt = 0; S.preloadedUrl = ''; S.adoptUrl = ''; S.gapCount = 0; S.xfSent = -1; lastCfg = '';
     quiesceReal();
@@ -304,7 +320,7 @@
         emit('durationchange'); emit('loadedmetadata'); emit('play'); emit('playing'); return;
       }
       var t = wanted() && v ? trackFor(String(v)) : null;
-      if (t && t.isFile && t.fileName && H.canPlay(t.fileName, t.fileSize) && startNative(t, String(v), 0)) return;
+      if (t && t.isFile && (t._nativeFileId || t.fileName) && canPlayTrack(t) && startNative(t, String(v), 0)) return;
       if (S.active) { stopNative(); S.ended = false; }
       P.src.set.call(e, v);
       renderStatus();
@@ -356,7 +372,7 @@
   function switchToNative() {                                        // the user turned native on while a web file track is loaded
     var t = safe(function () { var st = getState(); return st.songs[st.activeTrackIndex]; }, null);
     if (!el || S.active || !t || !t.isFile || !t.fileUrl || P.src.get.call(el).indexOf(t.fileUrl) < 0 && el.getAttribute('src') !== t.fileUrl) return;
-    if (!t.fileName || !H.canPlay(t.fileName, t.fileSize)) return;
+    if (!(t._nativeFileId || t.fileName) || !canPlayTrack(t)) return;
     var pos = P.currentTime.get.call(el) * 1000, was = !P.paused.get.call(el);
     if (startNative(t, t.fileUrl, pos) && !was) { S.paused = true; S.posMs = pos; H.pause(); }
   }
