@@ -164,7 +164,7 @@
     if (!S.active || S.paused || S.ended || !(H.version >= 3)) return;
     // A bit-perfect stream is negotiated for this source's exact rate/depth. Do not
     // feed a next file of unknown decode depth into the same output stream.
-    if (S.st && S.st.bitPerfect) {
+    if (cfg.bp) {
       if (S.preloadedUrl) {
         S.preloadedUrl = '';
         safe(function () { H.clearNext(); });
@@ -189,7 +189,7 @@
       S.rgPending = '';
       if (!S.active || S.preloadedUrl === nt.fileUrl) return;
       // A ReplayGain lookup may resolve after bit-perfect became active; re-check here too.
-      if (S.st && S.st.bitPerfect) { safe(function () { H.clearNext(); }); return; }
+      if (cfg.bp || (S.st && S.st.bitPerfect)) { safe(function () { H.clearNext(); }); return; }
       safe(function () { if (H.setNextReplayGain) H.setNextReplayGain(db); });   // before preloadNext: the engine uses it when the fade starts
       if (H.preloadNext(nt.fileName, nt.fileSize, { title: nt.title, artist: nt.artist })) S.preloadedUrl = nt.fileUrl;
     };
