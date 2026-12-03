@@ -9,6 +9,7 @@ function fixture(options) {
   const listeners = {};
   const system = {
     available: true, sdkInt: 35, targetSdk: 34, versionName: '1.0.0', versionCode: 1,
+    webViewAvailable: true, webViewPackage: 'com.google.android.webview', webViewVersionName: '149.0.7827.5', webViewVersionCode: 782705,
     notificationPermissionGranted: true, recordAudioPermissionGranted: false,
     folderGrantCount: 2, persistedReadGrantCount: 2, allowBackupEnabled: false,
     cleartextTrafficAllowed: true, debuggableBuild: true
@@ -79,6 +80,8 @@ assert.ok(report.checks.length >= 30, 'must inspect many individual checks');
 assert.equal(report.coverage.length, 10);
 assert.equal(report.checks.find(x => x.id === 'playback.web_media').status, 'PASS');
 assert.equal(report.checks.find(x => x.id === 'android.snapshot').status, 'PASS');
+assert.equal(report.checks.find(x => x.id === 'android.webview_version').status, 'PASS');
+assert.ok(report.checks.find(x => x.id === 'android.webview_version').detail.includes('149.0.7827.5'));
 assert.equal(report.checks.find(x => x.id === 'security.backup').status, 'PASS');
 assert.ok(Array.isArray(report.appRuntime.mediaDiagnostics), 'audit must include bounded media seek diagnostics');
 assert.equal(report.checks.find(x => x.id === 'security.cleartext').status, 'WARNING');
@@ -89,6 +92,7 @@ assert.equal(report.summary.warning, report.checks.filter(x => x.status === 'WAR
 
 const noBridge = fixture({ noBridge: true }).context.window.hxRunFullSystemAudit();
 assert.equal(noBridge.checks.find(x => x.id === 'android.snapshot').status, 'NOT_TESTED');
+assert.equal(noBridge.checks.find(x => x.id === 'android.webview_version').status, 'NOT_TESTED');
 assert.equal(noBridge.checks.find(x => x.id === 'build.source_review').status, 'NOT_TESTED');
 
 f.listeners.error({ message: 'synthetic test failure', filename: 'test.js' });
@@ -129,7 +133,7 @@ assert.match(settingsJs, /hxRunFullSystemAudit\(\)/, 'Settings must call the ful
 assert.match(settingsJs, /hxCopyFullSystemAudit\(\)/, 'Settings must expose JSON copy');
 assert.match(nativeBridgeJs, /systemSnapshot:\s*function\s*\(\)\s*\{\s*return JSON\.parse\(B\.systemSnapshot\(\)\);\s*\}/,
   'JavaScript wrapper must expose Android systemSnapshot');
-assert.match(bridgeKt, /@JavascriptInterface\s+fun version\(\): Int = 8/, 'Kotlin bridge version must match v8');
+assert.match(bridgeKt, /@JavascriptInterface\s+fun version\(\): Int = 9/, 'Kotlin bridge version must match v9');
 assert.match(bridgeKt, /@JavascriptInterface\s+fun systemSnapshot\(\): String/, 'Kotlin must implement systemSnapshot');
 assert.match(bridgeKt, /FLAG_USES_CLEARTEXT_TRAFFIC/, 'Android snapshot must report cleartext policy');
 assert.match(manifest, /android:allowBackup="false"/, 'manifest backup policy must remain explicit');
