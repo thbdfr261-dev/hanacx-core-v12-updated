@@ -173,7 +173,7 @@ assert.ok(mainActivity.includes('WindowCompat.setDecorFitsSystemWindows(window, 
 assert.ok(coverWarmup.includes('Warm the currently selected track and its successor'), 'cover warm-up must prioritize active and next tracks');
 assert.ok(nativeTrackPlayer.includes('fun onSeekApplied(ms: Long)'), 'native decoder must expose seek completion evidence');
 assert.ok(nativeTrackPlayer.includes('host.onSeekApplied(s)'), 'native decoder must report flushed seek targets');
-assert.match(nativeTrackPlayer, /codec\\.flush\\(\\)[\\s\\S]{0,180}codec\\.start\\(\\)/,
+assert.match(nativeTrackPlayer, /codec\.flush\(\)[\s\S]{0,180}codec\.start\(\)/,
   'MediaCodec must be restarted after flush before decoding resumes');
 assert.ok(playbackEngine.includes('native_seek_requested'), 'native seek requests must be traced');
 assert.ok(playbackEngine.includes('native_decoder_stop_wait') && playbackEngine.includes('old.join(1500)'), 'Native decoder shutdown must report its wait without risking concurrent JNI producers');
