@@ -97,9 +97,11 @@ object SafServer {
         }
 
         var openedStream: InputStream? = null
+        var openedDescriptor: android.content.res.AssetFileDescriptor? = null
         var handedOff = false
         return try {
             val afd = ctx.contentResolver.openAssetFileDescriptor(uri, "r") ?: return status(404, "not found")
+            openedDescriptor = afd
             val total = if (afd.length >= 0) afd.length else sizeHint
             if (total < 0) {
                 afd.close()
@@ -183,15 +185,18 @@ object SafServer {
             } else {
                 bounded
             }
-            handedOff = true
-            WebResourceResponse(
+            val response = WebResourceResponse(
                 mime, null, if (partial) 206 else 200,
                 if (partial) "Partial Content" else "OK",
                 headers, responseBody
             )
+            handedOff = true
+            response
         } catch (_: Exception) {
             if (!handedOff) {
-                try { openedStream?.close() } catch (_: Exception) {}
+                try {
+                    if (openedStream != null) openedStream?.close() else openedDescriptor?.close()
+                } catch (_: Exception) {}
             }
             status(404, "unreadable")
         }
