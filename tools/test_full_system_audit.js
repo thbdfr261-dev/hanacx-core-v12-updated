@@ -82,6 +82,9 @@ assert.ok(report.checks.length >= 30, 'must inspect many individual checks');
 assert.equal(report.coverage.length, 10);
 assert.equal(report.checks.find(x => x.id === 'playback.web_media').status, 'PASS');
 assert.equal(report.checks.find(x => x.id === 'android.snapshot').status, 'PASS');
+assert.equal(report.checks.find(x => x.id === 'dsp.backend_execution').status, 'WARNING',
+  'demo backend must not be reported as real track DSP processing');
+assert.equal(report.checks.find(x => x.id === 'dsp.backend_execution').data.currentTrackPcmVerified, false);
 assert.equal(report.checks.find(x => x.id === 'android.webview_version').status, 'PASS');
 assert.equal(report.checks.find(x => x.id === 'android.bridge_version').status, 'PASS');
 assert.match(report.checks.find(x => x.id === 'android.bridge_version').detail, /stable SAF identity API=available/);
