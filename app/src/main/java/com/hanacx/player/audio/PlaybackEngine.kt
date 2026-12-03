@@ -244,14 +244,18 @@ object PlaybackEngine {
      */
     private fun stopPlayerLocked(): Boolean {
         val old = player ?: return true
+        val waitStartedNs = System.nanoTime()
         old.halt()
         try {
             old.join(1500)
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
+            recordAudit("native_decoder_stop_wait", "waitMs=" + ((System.nanoTime() - waitStartedNs) / 1_000_000L) + " interrupted=true")
             lastError = "decoder shutdown interrupted"
             return false
         }
+        val waitMs = (System.nanoTime() - waitStartedNs) / 1_000_000L
+        recordAudit("native_decoder_stop_wait", "waitMs=" + waitMs + " alive=" + old.isAlive)
         if (old.isAlive) {
             lastError = "decoder shutdown timeout"
             playing = false
