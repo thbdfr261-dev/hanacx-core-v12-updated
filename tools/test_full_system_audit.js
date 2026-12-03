@@ -182,7 +182,8 @@ assert.ok(nativeUi.includes('Math.round(cfg.vol * 100)') && nativeUi.includes('P
 assert.ok(playbackEngine.includes('lossless && srcBits > 0 && !depthTruncated'), 'Bit-perfect must be restricted to a known lossless source that the decoder did not truncate');
 assert.ok(playbackEngine.includes('sinkBits >= srcBits') && playbackEngine.includes('$srcBits'), 'Bit-perfect output must preserve source bit depth and not reuse a mismatched-depth stream');
 assert.ok(playbackEngine.includes('val bitPerfectRouteOk = bp && info[8] == 1') && playbackEngine.includes('bitperfect_route_fallback') && playbackEngine.includes('NativeEngine.nClose()'), 'A format/rate mismatch after Oboe opens must re-open the normal DSP/limiter path');
-assert.ok(playbackEngine.includes('openKey = "$rate/$channels/$bp"'), 'Native stream reuse key must follow the effective route rather than the requested preference');
+assert.ok(playbackEngine.includes('openKey = "$rate/$channels/$bp/$srcBits"'), 'Native stream reuse key must follow the effective route and source bit depth');
+assert.ok(nativeUi.includes("if (S.st && S.st.bitPerfect)") && nativeUi.includes("H.clearNext()"), 'Native bit-perfect mode must not preload an unverified next track into the same output format');
 assert.ok(!/\+\s*\+\s*'/.test(nativeUi), 'Native volume panel must not contain invalid unary-plus concatenation');
 
 console.log('PASS Full System Audit: seek coalescing, native track switching, persistent SAF metadata, Android insets and Native UI');
