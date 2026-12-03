@@ -83,12 +83,12 @@ int main() {
     for (int bits : {0, 16, 24}) {
         for (bool dither : {false, true}) {
             const bool ok = guardedOutput(bits, dither);
-            std::printf("%s PCM guard bits=%d dither=%d\\n", ok ? "PASS" : "FAIL", bits, dither ? 1 : 0);
+            std::printf("%s PCM guard bits=%d dither=%d\n", ok ? "PASS" : "FAIL", bits, dither ? 1 : 0);
             if (!ok) ++failures;
         }
     }
     const bool bp = bitPerfectFloatPassThrough();
-    std::printf("%s bit-perfect float bypass preserves samples\\n", bp ? "PASS" : "FAIL");
+    std::printf("%s bit-perfect float bypass preserves samples\n", bp ? "PASS" : "FAIL");
     if (!bp) ++failures;
     return failures ? 1 : 0;
 }
