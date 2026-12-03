@@ -437,7 +437,7 @@
     return r;
   };
   function set(k, v) {
-    if (k === 'bp') { cfg.bp = !!v; save(); if (S.active) { var t = S.track, u = S.url, p = curMs(), was = !S.paused; stopNative(); if (startNative(t, u, p) && !was) { S.paused = true; S.posMs = p; H.pause(); } } }
+    if (k === 'bp') { var nextBp = !!v; if (cfg.bp === nextBp) { renderStatus(); return; } cfg.bp = nextBp; save(); if (S.active) { var t = S.track, u = S.url, p = curMs(), was = !S.paused; stopNative(); if (startNative(t, u, p) && !was) { S.paused = true; S.posMs = p; H.pause(); } } }
     else if (k === 'dither') { cfg.dither = clampInt(v, 0, 2); save(); safe(function () { H.setDither(cfg.dither); }); }
     else if (k === 'vol') {
       var vv = Math.min(1, Math.max(0, +v || 0));

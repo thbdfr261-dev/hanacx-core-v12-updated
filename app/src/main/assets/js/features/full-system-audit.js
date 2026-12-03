@@ -136,9 +136,22 @@
       eqOk ? '10 finite EQ values are present.' : '10-band EQ values are absent, malformed, or non-numeric.',
       { bands: eq ? eq.length : 0 });
     var adapter = safe(function () { return window.HANACX_BRIDGE || null; }, null);
+    var backendMode = adapter && adapter.mode ? String(adapter.mode).toLowerCase() : 'unknown';
     add('dsp.backend', 'DSP & Sound Lab', 'Unified DSP backend adapter',
       adapter && typeof adapter.dispatch === 'function' ? 'PASS' : 'NOT_TESTED',
-      adapter ? 'Backend adapter exists; mode=' + (adapter.mode || 'unknown') + '.' : 'Backend adapter unavailable.');
+      adapter ? 'Backend adapter exists; mode=' + backendMode + '.' : 'Backend adapter unavailable.');
+    // A selected backend is not proof that it processes the song's PCM. The current
+    // standalone worker is a synthetic heartbeat/demo and applyDspState() is a no-op.
+    var nativeDspRoute = backendMode === 'native' && mode === 'NATIVE' && !!(ns && ns.playing);
+    var syntheticBackend = backendMode === 'demo' || backendMode === 'wasm';
+    add('dsp.execution_path', 'DSP & Sound Lab', 'DSP execution path evidence',
+      nativeDspRoute ? 'NOT_TESTED' : (syntheticBackend ? 'WARNING' : 'NOT_TESTED'),
+      nativeDspRoute ? 'Native backend and Native playback are selected; this confirms routing only, not audible DSP effect or processed PCM.' :
+        (backendMode === 'demo' ? 'Demo backend is selected; its worker heartbeat is synthetic and applyDspState() does not process song PCM.' :
+          (backendMode === 'wasm' ? 'WASM/worker mode is selected; current worker heartbeat is synthetic and does not prove song PCM processing.' :
+            'No verifiable DSP PCM-processing path is active; backend mode=' + backendMode + '.')),
+      { backendMode: backendMode, nativeMode: mode || 'unknown', nativePlaying: !!(ns && ns.playing),
+        pcmProcessingVerified: false, audibleEffectVerified: false });
     if (mode === 'NATIVE' && native && typeof native.dspMeters === 'function') {
       var meters = safe(function () { return native.dspMeters(); }, null);
       add('dsp.native_meters', 'DSP & Sound Lab', 'Native DSP meters',

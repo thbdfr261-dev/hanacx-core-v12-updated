@@ -147,6 +147,27 @@ const mockBridge = () => {
   ok(/NATIVE PLAYBACK/.test(panel) && /44100 Hz → อุปกรณ์ 48000 Hz/.test(panel), 'settings panel renders and shows the real source -> device rates');
   await ev(() => hxNativeUI.set('dither', '2')); ok(await ev(() => window.__mock.dither === 2), 'dither select -> bridge');
   await ev(() => hxNativeUI.set('vol', '0.5')); ok(await ev(() => window.__mock.vol === 0.5), 'volume slider -> bridge');
+  // Repeated requests for the already-selected Bit-perfect state must not stop/reopen the decoder.
+  const bpPlayCount = (await calls('playPicked')).length, bpStopCount = (await calls('stopNative')).length;
+  await ev(() => hxNativeUI.set('bp', false)); await ev(() => hxNativeUI.set('bp', false));
+  ok((await calls('playPicked')).length === bpPlayCount && (await calls('stopNative')).length === bpStopCount,
+     'idempotent Bit-perfect setting: repeated same-value toggles do not restart Native playback');
+
+  // Actual state changes must restart exactly once each, preserve the current track, and settle on the final preference.
+  const bpAllPlay = () => window.__mock.calls.filter(c => c[0] === 'playPicked' || c[0] === 'playPickedById');
+  const beforeRapidPlay = await ev(() => bpAllPlay().length);
+  const beforeRapidStop = (await calls('stopNative')).length;
+  const rapidBp = [true, false, true, false, true, false];
+  for (const value of rapidBp) await ev(v => hxNativeUI.set('bp', v), value);
+  const afterRapid = await ev(() => bpAllPlay());
+  const rapidStops = (await calls('stopNative')).length - beforeRapidStop;
+  ok(afterRapid.length === beforeRapidPlay + rapidBp.length && rapidStops === rapidBp.length,
+     'rapid Bit-perfect changes: one stop/reopen per real state change (' + rapidBp.length + ')');
+  const rapidLast = afterRapid[afterRapid.length - 1];
+  ok(rapidLast && rapidLast[0] === 'playPickedById' && rapidLast[rapidLast.length - 1] === false &&
+     await ev(() => hxAudio.nativeActive && state.songs[state.activeTrackIndex]._nativeFileId === 'stable-id'),
+     'rapid Bit-perfect changes: final preference is OFF and the same SAF track remains active');
+
   // 8b) bit-perfect: the slider drives the SYSTEM volume (software gain untouched), label switches, slider follows the system value
   await ev(() => { window.__mock.bp = true; window.__mock.vol = null; }); await p.waitForTimeout(1500);
   ok(await ev(() => document.getElementById('hx-native-vol-lbl').textContent.indexOf('ระบบ') >= 0 && Math.abs(+document.getElementById('hx-native-vol').value - 0.4) < 0.01), 'bit-perfect: label says system volume, slider shows the system level');
