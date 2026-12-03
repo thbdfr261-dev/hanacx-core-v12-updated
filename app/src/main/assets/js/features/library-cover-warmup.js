@@ -117,8 +117,6 @@
     var id = String(track.id);
     var attemptKey = id + '|' + track.fileUrl;
     if (triedEmbedded.has(attemptKey)) return result;
-    triedEmbedded.add(attemptKey);
-    track._metadataCacheChecked = true;
 
     try {
       var head = await readRange(track, 0);
@@ -138,6 +136,11 @@
       if (typeof readLocalAudioMetadata !== 'function') return result;
       var meta = await readLocalAudioMetadata(file, HEAD_BYTES);
       if (!meta) return result;
+
+      // A transient SAF/Range failure must remain retryable. Mark the file checked
+      // only after a metadata parse actually completed (even if it has no cover).
+      triedEmbedded.add(attemptKey);
+      track._metadataCacheChecked = true;
 
       function applyTag(field) {
         var value = typeof meta[field] === 'string' ? meta[field].trim() : '';
