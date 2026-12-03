@@ -19,16 +19,27 @@
       if (typeof B.fileMetadata !== "function") return null;
       try { return JSON.parse(B.fileMetadata(name, size)); } catch (e) { return null; }
     },
+    fileMetadataById: function (fileId) {
+      if (typeof B.fileMetadataById !== "function") return null;
+      try { return JSON.parse(B.fileMetadataById(String(fileId || ""))); } catch (e) { return null; }
+    },
     auditReport: function () { return typeof B.auditReport === "function" ? JSON.parse(B.auditReport()) : null; },
     /** file: a File the user picked through the system chooser. opts: {startMs, title, artist, bitPerfect}. -> boolean */
     playFile: function (file, opts) { return H.playByName(file.name, file.size, opts); },
-    /** Same, for a file known only by name+size (library tracks). */
+    /** Legacy chooser lookup for File objects or older saved track records. */
     playByName: function (name, size, opts) {
       opts = opts || {};
       return !!B.playPicked(name, size, opts.startMs || 0, opts.title || name, opts.artist || '', !!opts.bitPerfect);
     },
-    /** True when the system chooser handed this file to the app, i.e. native can open it. */
+    /** Stable SAF document identity used by the Android folder library. */
+    playById: function (fileId, opts) {
+      if (typeof B.playPickedById !== "function") return false;
+      opts = opts || {};
+      return !!B.playPickedById(String(fileId || ""), opts.startMs || 0, opts.title || 'HANAC-X', opts.artist || '', !!opts.bitPerfect);
+    },
+    /** True when the legacy chooser lookup is available. */
     canPlay: function (name, size) { return typeof B.canPlay === 'function' && !!B.canPlay(name, size); },
+    canPlayById: function (fileId) { return typeof B.canPlayById === 'function' && !!B.canPlayById(String(fileId || "")); },
     /** Software volume 0..1. Returns false when not applied (bit-perfect: use the system / DAC volume). */
     setVolume: function (v) { return typeof B.setVolume === 'function' && !!B.setVolume(+v); },
     /** System media volume 0..1 (what bit-perfect obeys; the samples stay untouched). Returns false when unavailable. */
@@ -48,6 +59,11 @@
     setDither: function (m) { if (typeof B.setDither === 'function') B.setDither(m | 0); },
     /** Gapless (bridge v3): queue the next picked file so it continues with no gap (same rate/channels; otherwise the page advances as usual). */
     preloadNext: function (name, size, opts) { opts = opts || {}; return typeof B.preloadNext === 'function' && !!B.preloadNext(name, size, opts.title || name, opts.artist || ''); },
+    preloadNextById: function (fileId, opts) {
+      if (typeof B.preloadNextById !== 'function') return false;
+      opts = opts || {};
+      return !!B.preloadNextById(String(fileId || ""), opts.title || 'HANAC-X', opts.artist || '');
+    },
     clearNext: function () { if (typeof B.clearNext === 'function') B.clearNext(); },
     /** Native crossfade (bridge v4): length in ms, 0 = off. Applies to the hop to the file queued with preloadNext (same rate/channels; otherwise the page advances as usual). -> true when the shell supports it. */
     setCrossfade: function (ms) { if (typeof B.setCrossfade !== 'function') return false; B.setCrossfade(Math.max(0, Math.min(12000, ms | 0))); return true; },
@@ -66,7 +82,7 @@
     rescan: function () { if (typeof B.rescanLibrary === 'function') B.rescanLibrary(); },
     folders: function () { try { return JSON.parse(B.libraryFolders()); } catch (e) { return []; } },
     removeFolder: function (uri) { if (typeof B.removeFolder === 'function') B.removeFolder(uri); },
-    /** -> [{name,size,path,mtime}] (audio + .lrc) from the last scan; play with playByName(name,size). */
+    /** -> [{id,name,size,path,mtime}] (audio + .lrc); use stable-ID methods for Android folder-library tracks. */
     library: function () { try { return JSON.parse(B.libraryJson()); } catch (e) { return []; } },
     _onLibrary: function (n) { if (typeof H.onLibrary === 'function') { try { H.onLibrary(n); } catch (e) {} } },
     pause: function () { B.pause(); },

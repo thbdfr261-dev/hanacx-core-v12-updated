@@ -11,6 +11,7 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.util.Base64
 import android.webkit.JavascriptInterface
+import android.webkit.WebView
 import androidx.core.content.ContextCompat
 import com.hanacx.player.audio.BitPerfectRouter
 import com.hanacx.player.audio.DspPresets
@@ -40,7 +41,7 @@ class HanacBridge(private val ctx: Context, private val host: Host) {
         fun libraryChanged(count: Int)         // a scan finished (-1 = failed)
     }
 
-    @JavascriptInterface fun version(): Int = 8   // v8 adds a read-only Android system snapshot
+    @JavascriptInterface fun version(): Int = 9   // v9 adds stable SAF document-ID playback
 
     /** Read-only app/platform diagnostics. No device identifiers, file names, or file contents are returned. */
     @JavascriptInterface fun systemSnapshot(): String = try {
@@ -52,12 +53,19 @@ class HanacBridge(private val ctx: Context, private val host: Host) {
             ctx.checkSelfPermission("android.permission.POST_NOTIFICATIONS") == PackageManager.PERMISSION_GRANTED
         val recordAudioGranted = ctx.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         val versionCode = if (Build.VERSION.SDK_INT >= 28) packageInfo.longVersionCode else packageInfo.versionCode.toLong()
+        val webViewPackage = if (Build.VERSION.SDK_INT >= 26) WebView.getCurrentWebViewPackage() else null
+        val webViewVersionCode = if (webViewPackage != null && Build.VERSION.SDK_INT >= 28) webViewPackage.longVersionCode
+            else webViewPackage?.versionCode?.toLong() ?: 0L
         JSONObject()
             .put("available", true)
             .put("sdkInt", Build.VERSION.SDK_INT)
             .put("targetSdk", ctx.applicationInfo.targetSdkVersion)
             .put("versionName", packageInfo.versionName ?: "")
             .put("versionCode", versionCode)
+            .put("webViewPackage", webViewPackage?.packageName ?: "")
+            .put("webViewVersionName", webViewPackage?.versionName ?: "")
+            .put("webViewVersionCode", webViewVersionCode)
+            .put("webViewAvailable", webViewPackage != null)
             .put("notificationPermissionGranted", notificationGranted)
             .put("recordAudioPermissionGranted", recordAudioGranted)
             .put("folderGrantCount", folderCount)
@@ -173,8 +181,17 @@ class HanacBridge(private val ctx: Context, private val host: Host) {
         return true
     }
 
-    /** True when this file was picked through the chooser, i.e. native can play it (lets the page decide before it stops anything). */
+    /** Stable identity path for files supplied by the Android folder scanner. */
+    @JavascriptInterface fun playPickedById(fileId: String, startMs: Long, title: String?, artist: String?, bitPerfect: Boolean): Boolean {
+        val uri = PickedFiles.findById(fileId) ?: return false
+        PlaybackEngine.playNative(uri, startMs, title ?: "HANAC-X", artist, bitPerfect)
+        startService()
+        return true
+    }
+
+    /** Legacy name/size lookup remains for files selected through the system chooser. */
     @JavascriptInterface fun canPlay(fileName: String, size: Long): Boolean = PickedFiles.find(fileName, size) != null
+    @JavascriptInterface fun canPlayById(fileId: String): Boolean = PickedFiles.findById(fileId) != null
     /** Software volume 0..1 for native playback. False = not applied (bit-perfect: use the system / DAC volume). */
     @JavascriptInterface fun setVolume(v: Double): Boolean = PlaybackEngine.setVolume(v.toFloat())
     /** System media volume 0..1: the way to change the level in bit-perfect mode without touching the samples. */
@@ -195,9 +212,15 @@ class HanacBridge(private val ctx: Context, private val host: Host) {
      * ReplayGain and embedded lyrics for supported containers. Only a bounded 512 KiB
      * prefix is read, and no PCM/audio payload is retained.
      */
-    @JavascriptInterface fun fileMetadata(fileName: String, size: Long): String {
+    @JavascriptInterface fun fileMetadata(fileName: String, size: Long): String =
+        fileMetadataFor(PickedFiles.find(fileName, size))
+
+    @JavascriptInterface fun fileMetadataById(fileId: String): String =
+        fileMetadataFor(PickedFiles.findById(fileId))
+
+    private fun fileMetadataFor(uri: Uri?): String {
         val out = JSONObject().put("available", false)
-        val uri = PickedFiles.find(fileName, size) ?: return out.put("error", "file_not_found").toString()
+        if (uri == null) return out.put("error", "file_not_found").toString()
         var retriever: MediaMetadataRetriever? = null
         try {
             val mr = MediaMetadataRetriever()
@@ -303,6 +326,11 @@ class HanacBridge(private val ctx: Context, private val host: Host) {
         PlaybackEngine.preloadNextNative(uri, title ?: fileName, artist)
         return true
     }
+    @JavascriptInterface fun preloadNextById(fileId: String, title: String?, artist: String?): Boolean {
+        val uri = PickedFiles.findById(fileId) ?: return false
+        PlaybackEngine.preloadNextNative(uri, title ?: "HANAC-X", artist)
+        return true
+    }
     @JavascriptInterface fun clearNext() = PlaybackEngine.preloadNextNative(null, null, null)
     /** Native crossfade (bridge v4): length in ms, 0 = off. Used for the hop to the file queued with preloadNext (same rate/channels, otherwise the page advances as usual). */
     @JavascriptInterface fun setCrossfade(ms: Int) = PlaybackEngine.setCrossfade(ms)
@@ -330,7 +358,7 @@ class HanacBridge(private val ctx: Context, private val host: Host) {
     @JavascriptInterface fun removeFolder(uri: String) { LibraryStore.removeTree(ctx, Uri.parse(uri)); host.libraryChanged(-2) }
     /** Async: calls HanacNative._onLibrary(count) when done. */
     @JavascriptInterface fun rescanLibrary() = LibraryStore.rescanAsync(ctx) { host.libraryChanged(it) }
-    /** [{name,size,path,mtime}] from the last scan (audio + .lrc), path relative to the granted folder. */
+    /** [{id,name,size,path,mtime}] from the last scan (audio + .lrc), path relative to the granted folder. */
     @JavascriptInterface fun libraryJson(): String = LibraryStore.json()
 
     private fun startService() =

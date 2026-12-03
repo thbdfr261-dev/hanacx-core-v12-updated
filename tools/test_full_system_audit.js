@@ -9,15 +9,18 @@ function fixture(options) {
   const listeners = {};
   const system = {
     available: true, sdkInt: 35, targetSdk: 34, versionName: '1.0.0', versionCode: 1,
+    webViewAvailable: true, webViewPackage: 'com.google.android.webview', webViewVersionName: '149.0.7827.5', webViewVersionCode: 782705,
     notificationPermissionGranted: true, recordAudioPermissionGranted: false,
     folderGrantCount: 2, persistedReadGrantCount: 2, allowBackupEnabled: false,
     cleartextTrafficAllowed: true, debuggableBuild: true
   };
   const native = {
-    available: true, version: 8,
+    available: true, version: 9,
     status: function () { return { mode: 'WEB', playing: true, error: '' }; },
     auditReport: function () { return { events: [] }; },
     systemSnapshot: function () { return system; },
+    playById: options.noStableId ? undefined : function () { return false; },
+    canPlayById: options.noStableId ? undefined : function () { return false; },
     library: function () { return []; }, folders: function () { return []; },
     rescan: function () {}, pickFolder: function () {}, dspMeters: function () { return []; }
   };
@@ -79,6 +82,13 @@ assert.ok(report.checks.length >= 30, 'must inspect many individual checks');
 assert.equal(report.coverage.length, 10);
 assert.equal(report.checks.find(x => x.id === 'playback.web_media').status, 'PASS');
 assert.equal(report.checks.find(x => x.id === 'android.snapshot').status, 'PASS');
+assert.equal(report.checks.find(x => x.id === 'android.webview_version').status, 'PASS');
+assert.equal(report.checks.find(x => x.id === 'android.bridge_version').status, 'PASS');
+assert.match(report.checks.find(x => x.id === 'android.bridge_version').detail, /stable SAF identity API=available/);
+const noStableId = fixture({ noStableId: true }).context.window.hxRunFullSystemAudit();
+assert.equal(noStableId.checks.find(x => x.id === 'android.bridge_version').status, 'WARNING',
+  'bridge v9 without stable-ID methods must not be reported as fully ready');
+assert.ok(report.checks.find(x => x.id === 'android.webview_version').detail.includes('149.0.7827.5'));
 assert.equal(report.checks.find(x => x.id === 'security.backup').status, 'PASS');
 assert.ok(Array.isArray(report.appRuntime.mediaDiagnostics), 'audit must include bounded media seek diagnostics');
 assert.equal(report.checks.find(x => x.id === 'security.cleartext').status, 'WARNING');
@@ -89,6 +99,8 @@ assert.equal(report.summary.warning, report.checks.filter(x => x.status === 'WAR
 
 const noBridge = fixture({ noBridge: true }).context.window.hxRunFullSystemAudit();
 assert.equal(noBridge.checks.find(x => x.id === 'android.snapshot').status, 'NOT_TESTED');
+assert.equal(noBridge.checks.find(x => x.id === 'android.webview_version').status, 'NOT_TESTED');
+assert.equal(noBridge.checks.find(x => x.id === 'android.bridge_version').status, 'NOT_TESTED');
 assert.equal(noBridge.checks.find(x => x.id === 'build.source_review').status, 'NOT_TESTED');
 
 f.listeners.error({ message: 'synthetic test failure', filename: 'test.js' });
@@ -129,8 +141,13 @@ assert.match(settingsJs, /hxRunFullSystemAudit\(\)/, 'Settings must call the ful
 assert.match(settingsJs, /hxCopyFullSystemAudit\(\)/, 'Settings must expose JSON copy');
 assert.match(nativeBridgeJs, /systemSnapshot:\s*function\s*\(\)\s*\{\s*return JSON\.parse\(B\.systemSnapshot\(\)\);\s*\}/,
   'JavaScript wrapper must expose Android systemSnapshot');
-assert.match(bridgeKt, /@JavascriptInterface\s+fun version\(\): Int = 8/, 'Kotlin bridge version must match v8');
+assert.match(bridgeKt, /@JavascriptInterface\s+fun version\(\): Int = 9/, 'Kotlin bridge version must match v9');
 assert.match(bridgeKt, /@JavascriptInterface\s+fun systemSnapshot\(\): String/, 'Kotlin must implement systemSnapshot');
+assert.match(bridgeKt, /@JavascriptInterface\s+fun playPickedById\(/, 'Kotlin must expose stable-ID playback');
+assert.match(bridgeKt, /@JavascriptInterface\s+fun canPlayById\(/, 'Kotlin must expose stable-ID capability');
+assert.ok(bridgeKt.includes('WebView.getCurrentWebViewPackage()'), 'Android snapshot must include the active WebView package/version');
+assert.match(nativeBridgeJs, /playById:\s*function/, 'JavaScript bridge must expose stable-ID playback');
+assert.match(nativeBridgeJs, /canPlayById:\s*function/, 'JavaScript bridge must expose stable-ID capability');
 assert.match(bridgeKt, /FLAG_USES_CLEARTEXT_TRAFFIC/, 'Android snapshot must report cleartext policy');
 assert.match(manifest, /android:allowBackup="false"/, 'manifest backup policy must remain explicit');
 assert.match(manifest, /android:usesCleartextTraffic="true"/, 'manifest cleartext exception must be visible to audit');
@@ -187,8 +204,8 @@ assert.ok(playbackEngine.includes('sinkBits >= srcBits') && playbackEngine.inclu
 assert.ok(playbackEngine.includes('val bitPerfectRouteOk = bp && info[8] == 1') && playbackEngine.includes('bitperfect_route_fallback') && playbackEngine.includes('NativeEngine.nClose()'), 'A format/rate mismatch after Oboe opens must re-open the normal DSP/limiter path');
 assert.ok(playbackEngine.includes('val reusableBitPerfectValid') && playbackEngine.includes('bitPerfectActive = reusableBitPerfectValid'), 'reused native streams must revalidate the actual route for each track');
 assert.ok(playbackEngine.includes('openKey = "$rate/$channels/$bp/$srcBits"'), 'Native stream reuse key must follow the effective route and source bit depth');
-assert.ok(nativeUi.includes('if (cfg.bp) {') && nativeUi.includes('H.clearNext()'), 'Bit-perfect preference must reopen each file to negotiate its own output depth');
-assert.ok(nativeUi.includes('A ReplayGain lookup may resolve after bit-perfect became active') && nativeUi.includes('if (cfg.bp || (S.st && S.st.bitPerfect)) { safe(function () { H.clearNext(); }); return; }'), 'late ReplayGain callbacks must not enqueue gapless audio after bit-perfect is active');
+assert.ok(nativeUi.includes('if (cfg.bp || (S.st && S.st.bitPerfect)) {') && nativeUi.includes('invalidateGaplessQueue(true);') && nativeUi.includes('function startNative(') && nativeUi.includes('bitPerfect: cfg.bp'), 'Bit-perfect preference must disable queued gapless audio and pass the preference when each source is opened');
+assert.ok(nativeUi.includes('// Bit-perfect may have been enabled since the lookup started.') && nativeUi.includes('if (cfg.bp || (S.st && S.st.bitPerfect)) {') && nativeUi.includes('invalidateGaplessQueue(true);') && nativeUi.includes('safe(function () { H.clearNext(); });'), 'late ReplayGain callbacks must invalidate native preload rather than enqueue audio after bit-perfect becomes active');
 assert.ok(!/\+\s*\+\s*'/.test(nativeUi), 'Native volume panel must not contain invalid unary-plus concatenation');
 
 console.log('PASS Full System Audit: seek coalescing, native track switching, persistent SAF metadata, Android insets and Native UI');

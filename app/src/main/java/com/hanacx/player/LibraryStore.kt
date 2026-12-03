@@ -8,30 +8,54 @@ import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import org.json.JSONArray
 import org.json.JSONObject
+import java.security.MessageDigest
 
 /**
- * Maps "name|size" -> content:// Uri so JS (which only sees a File) can ask native to play it.
- * The map is saved to SharedPreferences and every Uri is backed by a persistable SAF grant, so it survives an app restart.
+ * Maintains a legacy "name|size" -> set of content:// Uris for chooser compatibility, plus stable document-ID lookup for SAF library tracks.
+ * Legacy lookup succeeds only when its key resolves to one Uri; ambiguous keys are left to the Web playback path.
+ * Both indexes are saved to SharedPreferences and each Uri is backed by a persistable SAF grant.
  * Two sources: files picked with the chooser (ACTION_OPEN_DOCUMENT) and folders granted with ACTION_OPEN_DOCUMENT_TREE (scanned in Kotlin).
  */
 object PickedFiles {
     private const val PREFS = "hx_library"
     private const val MAX = 30000
-    private val map = object : LinkedHashMap<String, Uri>() { override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Uri>?) = size > MAX }
+    // Legacy name|size lookup remains for files returned by the system chooser.
+    // Folder-library playback uses an ID derived from the SAF document URI.
+    // Keep every Uri for a legacy key; lookup is allowed only when exactly one document matches.
+    private val map = object : LinkedHashMap<String, LinkedHashSet<Uri>>() { override fun removeEldestEntry(e: MutableMap.MutableEntry<String, LinkedHashSet<Uri>>?) = size > MAX }
+    private val idMap = object : LinkedHashMap<String, Uri>() { override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Uri>?) = size > MAX }
     private var loaded = false
 
     @Synchronized fun init(ctx: Context) {
         if (loaded) return
         loaded = true
         try {
-            val o = JSONObject(ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("map", "{}") ?: "{}")
-            o.keys().forEach { k -> map[k] = Uri.parse(o.getString(k)) }
+            val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val o = JSONObject(prefs.getString("map", "{}") ?: "{}")
+            o.keys().forEach { k ->
+                when (val stored = o.opt(k)) {
+                    is JSONArray -> {
+                        val uris = LinkedHashSet<Uri>()
+                        for (i in 0 until stored.length()) {
+                            val raw = stored.optString(i)
+                            if (raw.isNotBlank()) uris.add(Uri.parse(raw))
+                        }
+                        if (uris.isNotEmpty()) map[k] = uris
+                    }
+                    is String -> if (stored.isNotBlank()) map[k] = linkedSetOf(Uri.parse(stored)) // old preference format
+                }
+            }
+            val ids = JSONObject(prefs.getString("idMap", "{}") ?: "{}")
+            ids.keys().forEach { k -> idMap[k] = Uri.parse(ids.getString(k)) }
         } catch (_: Exception) {}
     }
 
     @Synchronized private fun save(ctx: Context) {
-        val o = JSONObject(); map.forEach { (k, v) -> o.put(k, v.toString()) }
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("map", o.toString()).apply()
+        val o = JSONObject()
+        map.forEach { (k, uris) -> o.put(k, JSONArray().apply { uris.forEach { put(it.toString()) } }) }
+        val ids = JSONObject(); idMap.forEach { (k, v) -> ids.put(k, v.toString()) }
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString("map", o.toString()).putString("idMap", ids.toString()).apply()
     }
 
     /** Files from the chooser. Takes a persistable read grant for each (needs ACTION_OPEN_DOCUMENT; GET_CONTENT grants die with the process). */
@@ -41,20 +65,53 @@ object PickedFiles {
             try { ctx.contentResolver.takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
             try {
                 ctx.contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
-                    if (c.moveToFirst()) map["${c.getString(0)}|${c.getLong(1)}"] = u
+                    if (c.moveToFirst()) {
+                        map.getOrPut("${c.getString(0)}|${c.getLong(1)}") { LinkedHashSet() }.add(u)
+                        idMap[id(u)] = u
+                    }
                 }
             } catch (_: Exception) {}
         }
         save(ctx)
     }
 
-    @Synchronized fun putAll(ctx: Context, items: List<LibraryStore.Item>) { items.forEach { map["${it.name}|${it.size}"] = it.uri }; save(ctx) }
-    @Synchronized fun dropTree(ctx: Context, tree: Uri) { val p = "$tree/document/"; map.values.removeAll { it.toString().startsWith(p) }; save(ctx) }
-    @Synchronized fun find(name: String, size: Long): Uri? = map["$name|$size"]
+    @Synchronized fun putAll(ctx: Context, items: List<LibraryStore.Item>) {
+        items.forEach {
+            map.getOrPut("${it.name}|${it.size}") { LinkedHashSet() }.add(it.uri)
+            idMap[id(it.uri)] = it.uri
+        }
+        save(ctx)
+    }
+
+    @Synchronized fun dropTree(ctx: Context, tree: Uri) {
+        val p = "$tree/document/"
+        map.values.forEach { uris -> uris.removeAll { it.toString().startsWith(p) } }
+        map.entries.removeAll { it.value.isEmpty() }
+        idMap.values.removeAll { it.toString().startsWith(p) }
+        save(ctx)
+    }
+
+    @Synchronized fun find(name: String, size: Long): Uri? = map["$name|$size"]?.singleOrNull()
+    @Synchronized fun findById(fileId: String): Uri? = idMap[fileId]
+
+    /** Stable across rescans and app restarts for the same SAF document URI. */
+    fun id(uri: Uri): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(uri.toString().toByteArray(Charsets.UTF_8))
+        val hex = "0123456789abcdef"
+        return buildString(digest.size * 2) {
+            digest.forEach { b ->
+                val v = b.toInt() and 0xff
+                append(hex[v ushr 4])
+                append(hex[v and 0x0f])
+            }
+        }
+    }
 }
 
 object LibraryStore {
-    data class Item(val name: String, val size: Long, val path: String, val uri: Uri, val mtime: Long)
+    data class Item(val name: String, val size: Long, val path: String, val uri: Uri, val mtime: Long) {
+        val id: String get() = PickedFiles.id(uri)
+    }
 
     private const val PREFS = "hx_library"
     private val AUDIO = setOf("mp3", "flac", "wav", "m4a", "aac", "ogg", "opus", "wma", "aif", "aiff", "alac", "ape", "wv", "dsf", "dff")
@@ -99,7 +156,7 @@ object LibraryStore {
 
     fun json(): String {
         val a = JSONArray()
-        items.forEach { a.put(JSONObject().put("name", it.name).put("size", it.size).put("path", it.path).put("mtime", it.mtime)) }
+        items.forEach { a.put(JSONObject().put("id", it.id).put("name", it.name).put("size", it.size).put("path", it.path).put("mtime", it.mtime)) }
         return a.toString()
     }
 

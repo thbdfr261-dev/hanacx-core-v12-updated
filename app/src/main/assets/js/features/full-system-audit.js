@@ -152,7 +152,16 @@
     if (android && android.available !== false) {
       add('android.snapshot', 'Android Integration', 'Android platform snapshot', 'PASS',
         'SDK=' + android.sdkInt + ', targetSdk=' + android.targetSdk + ', version=' + android.versionName + '.',
-        { sdkInt: android.sdkInt, targetSdk: android.targetSdk, versionName: android.versionName, versionCode: android.versionCode });
+        { sdkInt: android.sdkInt, targetSdk: android.targetSdk, versionName: android.versionName, versionCode: android.versionCode,
+          webViewPackage: android.webViewPackage || '', webViewVersionName: android.webViewVersionName || '',
+          webViewVersionCode: android.webViewVersionCode || 0, webViewAvailable: android.webViewAvailable === true });
+      var webViewKnown = android.webViewAvailable === true && !!android.webViewVersionName;
+      add('android.webview_version', 'Android Integration', 'Android System WebView version',
+        webViewKnown ? 'PASS' : 'NOT_TESTED',
+        webViewKnown ? 'Package=' + android.webViewPackage + ', version=' + android.webViewVersionName +
+          ' (' + Number(android.webViewVersionCode || 0) + ').' : 'Android did not report a WebView package/version.',
+        { available: android.webViewAvailable === true, packageName: android.webViewPackage || '',
+          versionName: android.webViewVersionName || '', versionCode: Number(android.webViewVersionCode || 0) });
       add('android.notifications', 'Android Integration', 'Notification permission',
         android.notificationPermissionGranted === true ? 'PASS' :
           (android.notificationPermissionGranted === false ? 'WARNING' : 'NOT_TESTED'),
@@ -181,6 +190,7 @@
           (android.debuggableBuild === false ? 'Build is not marked debuggable.' : 'Build flag unavailable.'));
     } else {
       add('android.snapshot', 'Android Integration', 'Android platform snapshot', 'NOT_TESTED', 'systemSnapshot API unavailable.');
+      add('android.webview_version', 'Android Integration', 'Android System WebView version', 'NOT_TESTED', 'systemSnapshot API unavailable.');
       add('android.notifications', 'Android Integration', 'Notification permission', 'NOT_TESTED', 'Android permission state unavailable.');
       add('android.record_audio', 'Android Integration', 'Record-audio permission', 'NOT_TESTED', 'Android permission state unavailable.');
       add('android.saf_grants', 'Android Integration', 'Persisted SAF grants', 'NOT_TESTED', 'Android SAF state unavailable.');
@@ -189,10 +199,13 @@
       add('build.debuggable', 'Build & Release', 'Debuggable build flag', 'NOT_TESTED', 'Android app flags unavailable.');
     }
     add('android.bridge_version', 'Android Integration', 'Native bridge API version',
-      native && Number(native.version) >= 8 && typeof native.systemSnapshot === 'function' ? 'PASS' :
+      native && Number(native.version) >= 9 && typeof native.systemSnapshot === 'function' &&
+        typeof native.playById === 'function' && typeof native.canPlayById === 'function' ? 'PASS' :
         (native && Number(native.version) > 0 ? 'WARNING' : 'NOT_TESTED'),
-      native ? 'Bridge version=' + Number(native.version || 0) + '; platform snapshot API=' +
-        (typeof native.systemSnapshot === 'function' ? 'available' : 'missing') + '.' : 'HanacNative wrapper is unavailable.');
+      native ? 'Bridge version=' + Number(native.version || 0) + '; stable SAF identity API=' +
+        (typeof native.playById === 'function' && typeof native.canPlayById === 'function' ? 'available' : 'missing') +
+        '; platform snapshot API=' + (typeof native.systemSnapshot === 'function' ? 'available' : 'missing') + '.' :
+        'HanacNative wrapper is unavailable.');
     var nativeEvents = nativeTrace && Array.isArray(nativeTrace.events) ? nativeTrace.events : [];
     add('android.trace', 'Android Integration', 'Native metadata event trace', nativeEvents.length ? 'PASS' : 'NOT_TESTED',
       nativeEvents.length ? nativeEvents.length + ' bounded metadata events are available.' :

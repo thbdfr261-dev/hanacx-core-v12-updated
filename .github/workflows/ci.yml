@@ -75,6 +75,7 @@ jobs:
         with: { node-version: 20 }
       - run: node tools/test_smooth.js
       - run: node tools/test_native_bridge.js
+      - run: node tools/test_saf_identity_contract.js
       - run: node tools/test_library_cover_warmup.js
       - run: node tools/test_full_system_audit.js
       - run: node tools/test_source_switch_guard.js

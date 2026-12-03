@@ -12,7 +12,11 @@ const main = makeEl();
 const ctx = { console, setInterval: () => 1, clearInterval() {},
   HTMLMediaElement: { prototype: { play() { this.paused = false; this.fire('play'); return Promise.resolve(); } } },
   HanacBridge: { version: () => 5, libraryJson: () => '[]', nowPlaying: (t, a, p) => calls.push([t, a, p]), dacInfo: () => '{"found":false}', status: () => '{}',
-                 playPicked: (n, s) => n === 'a.flac' && s === 5, setCrossfade: ms => calls.push(['xf', ms]), pause() {}, resume() {}, seek() {}, stopNative() {}, endSession() {} },
+                 playPicked: (n, s) => n === 'a.flac' && s === 5,
+                 playPickedById: (id, start, title, artist, bp) => { calls.push(['playById', id, start, title, artist, bp]); return id === 'stable-id'; },
+                 canPlayById: id => id === 'stable-id', fileMetadataById: id => JSON.stringify({ available: id === 'stable-id', fileId: id }),
+                 preloadNextById: (id, title, artist) => { calls.push(['preloadById', id, title, artist]); return id === 'stable-id'; },
+                 setCrossfade: ms => calls.push(['xf', ms]), pause() {}, resume() {}, seek() {}, stopNative() {}, endSession() {} },
   hxAudio: { audioEl: main }, state: { songs: [{ title: 'T1', artist: 'A1' }, { title: 'T2', artist: 'A2' }], activeTrackIndex: 0 },
   nextTrack: () => calls.push('next'), importNativeLibrary: tracks => calls.push(['library-refresh', tracks]) };
 ctx.window = ctx; vm.createContext(ctx);
@@ -36,6 +40,10 @@ ok(calls[calls.length - 1][2] === false, 'all decks paused -> paused');
 H._cmd('next'); ok(calls[calls.length - 1] === 'next', '_cmd(next) calls page nextTrack');
 let ended = 0; H.onEnded = () => ended++; H._cmd('ended'); ok(ended === 1, '_cmd(ended) -> onEnded');
 ok(H.playFile({ name: 'a.flac', size: 5 }) === true && H.playFile({ name: 'b', size: 1 }) === false, 'playFile maps to playPicked');
+ok(H.canPlayById('stable-id') && !H.canPlayById('missing-id'), 'stable-ID capability lookup does not depend on file name or size');
+ok(H.playById('stable-id', { startMs: 1200, title: 'Unique track', artist: 'Artist', bitPerfect: true }) && calls[calls.length - 1].join('|') === 'playById|stable-id|1200|Unique track|Artist|true', 'playById forwards identity and playback options to Kotlin');
+ok(H.fileMetadataById('stable-id').fileId === 'stable-id', 'metadata can be retrieved by stable SAF identity');
+ok(H.preloadNextById('stable-id', { title: 'Next unique', artist: 'Artist' }) && calls[calls.length - 1].join('|') === 'preloadById|stable-id|Next unique|Artist', 'gapless preloading also uses stable identity');
 ok(H.setCrossfade(99999) === true && calls[calls.length - 1][1] === 12000 && H.setCrossfade(-5) && calls[calls.length - 1][1] === 0, 'setCrossfade clamps to 0..12000 ms');
 H.onLibrary(-2);
 ok(calls[calls.length - 1][0] === 'library-refresh' && Array.isArray(calls[calls.length - 1][1]), 'folder removal (-2) refreshes the native library');
