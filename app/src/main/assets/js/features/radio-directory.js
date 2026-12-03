@@ -247,8 +247,14 @@
         return rawUrl;
       }
 
+      // Every selection owns a generation. A slow M3U/PLS resolver must never replace
+      // a newer station or a local track selected while the resolver was still running.
+      let radioPlayRequestId = 0;
+      window.cancelPendingRadioPlayback = function () { radioPlayRequestId += 1; };
+
       window.playRadioStation = async (station) => {
         if (!station || !station.url) return;
+        const requestId = ++radioPlayRequestId;
         if (state.sourceType === 'stream' && state.radio.activeStation?.url === station.url) {
           togglePlayPause();
           return;
@@ -256,35 +262,57 @@
 
         stopBrowserCapture(true);
         hxAudio.init();
-        if (hxAudio.ctx.state === 'suspended') await hxAudio.ctx.resume();
-        hxAudio.stopGenerators();
+        try {
+          if (hxAudio.ctx.state === 'suspended') {
+            await hxAudio.ctx.resume();
+            if (requestId !== radioPlayRequestId) return;
+          }
 
-        const resolvedUrl = await resolvePlaylistStreamUrl(station.url);
-        state.radio.activeStation = { ...station, url: resolvedUrl };
-        state.streamUrl = resolvedUrl;
-        state.sourceType = 'stream';
-        state.isPlaying = true;
-        state.system.audioDisconnected = false;
+          const resolvedUrl = await resolvePlaylistStreamUrl(station.url);
+          if (requestId !== radioPlayRequestId) return;
 
-        const specText = `${station.codec || 'STREAM'} ${station.bitrate || 128}kbps`;
-        showMiniPlayer(station.name, `LIVE RADIO (${specText}) ➔ HANAC-X Float32 PEQ`);
-        updateHeaderVisualIndicators();
-        if (typeof updateNowPlayingPathBadge === 'function') updateNowPlayingPathBadge();
-        renderApp();
+          // Pause the old source only after this request is still current.
+          hxAudio.sourceSwitching = true;
+          hxAudio.stopGenerators();
+          state.radio.activeStation = { ...station, url: resolvedUrl };
+          state.streamUrl = resolvedUrl;
+          state.sourceType = 'stream';
+          state.isPlaying = true;
+          state.system.audioDisconnected = false;
 
-        hxAudio.audioEl.src = resolvedUrl;
-        hxAudio.audioEl.play().then(() => {
-          const badge = document.getElementById('radio-status-badge');
-          const nodeIn = document.getElementById('radio-node-in');
-          if (badge) badge.textContent = 'LIVE STREAMING TO DSP';
-          if (nodeIn) nodeIn.textContent = 'Live PCM';
-          showToast(`กำลังออกอากาศ: ${station.name} (${specText})`);
-        }).catch(() => {
+          const specText = `${station.codec || 'STREAM'} ${station.bitrate || 128}kbps`;
+          showMiniPlayer(station.name, `LIVE RADIO (${specText}) ➔ HANAC-X Float32 PEQ`);
+          updateHeaderVisualIndicators();
+          if (typeof updateNowPlayingPathBadge === 'function') updateNowPlayingPathBadge();
+          renderApp();
+
+          hxAudio.audioEl.src = resolvedUrl;
+          const playRequest = hxAudio.audioEl.play();
+          Promise.resolve(playRequest).then(() => {
+            if (requestId !== radioPlayRequestId || state.sourceType !== 'stream' ||
+                state.radio.activeStation?.url !== resolvedUrl) return;
+            const badge = document.getElementById('radio-status-badge');
+            const nodeIn = document.getElementById('radio-node-in');
+            if (badge) badge.textContent = 'LIVE STREAMING TO DSP';
+            if (nodeIn) nodeIn.textContent = 'Live PCM';
+            showToast(`กำลังออกอากาศ: ${station.name} (${specText})`);
+          }).catch(() => {
+            if (requestId !== radioPlayRequestId || state.sourceType !== 'stream' ||
+                state.radio.activeStation?.url !== resolvedUrl) return;
+            hxAudio.sourceSwitching = false;
+            state.isPlaying = false;
+            updateHeaderVisualIndicators();
+            renderApp();
+            showToast('สถานีนี้ติดข้อจำกัด CORS หรือออฟไลน์ — ลองเลือกคลื่นอื่นในรายการ');
+          });
+        } catch (error) {
+          if (requestId !== radioPlayRequestId) return;
+          hxAudio.sourceSwitching = false;
           state.isPlaying = false;
           updateHeaderVisualIndicators();
           renderApp();
-          showToast('สถานีนี้ติดข้อจำกัด CORS หรือออฟไลน์ — ลองเลือกคลื่นอื่นในรายการ');
-        });
+          showToast('เริ่มเล่นคลื่นไม่สำเร็จ — ตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง');
+        }
       };
 
       window.playRadioStationByIndex = (idx) => {
