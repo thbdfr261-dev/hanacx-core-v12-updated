@@ -146,8 +146,27 @@
   function wanted() { return !!(safe(function () { return getState().dsp.nativeOboeBackendRequested; }, false)); }   // one switch, persisted by the page itself
 
   var S = { active: false, paused: true, ended: false, endedFired: false, lost: false, track: null, url: '', posMs: 0, durMs: 0, t0: 0, seekAt: 0,
-            swallow: 0, st: null, lastErr: '', speed: 1, speedReq: 1, gapCount: 0, preloadedUrl: '', adoptUrl: '', xfSent: -1, rgPending: '' };
+            swallow: 0, st: null, lastErr: '', speed: 1, speedReq: 1, gapCount: 0, preloadedUrl: '', adoptUrl: '', xfSent: -1,
+            rgPending: '', rgGeneration: 0 };
   var el = null, timer = 0, visTimer = 0, pushT = 0, lastCfg = '';
+
+  // Invalidate in-flight ReplayGain work before it can enqueue an obsolete next track.
+  function invalidateGaplessQueue(clearNative) {
+    var pending = !!S.rgPending, queued = !!S.preloadedUrl;
+    if (pending || queued) S.rgGeneration++;
+    S.rgPending = '';
+    if (queued) {
+      S.preloadedUrl = '';
+      if (clearNative) safe(function () { H.clearNext(); });
+    }
+  }
+
+  function currentNextTrack() {
+    return safe(function () {
+      var st = getState(), idx = typeof root.peekNextIndex === 'function' ? root.peekNextIndex() : -1;
+      return st && idx >= 0 && idx !== st.activeTrackIndex ? st.songs[idx] : null;
+    }, null);
+  }
 
   function emit(n) { root.setTimeout(function () { if (!el) return; var e = new root.Event(n); e.__hxn = 1; el.dispatchEvent(e); }, 0); }   // FIFO, like the media task queue
   function curMs() {
@@ -178,39 +197,71 @@
   function xfSec() { return safe(function () { return root.hxPA && root.hxPA.xfSec ? root.hxPA.xfSec() : 4; }, 4); }
   function checkGapless() {
     if (!S.active || S.paused || S.ended || !(H.version >= 3)) return;
-    // A bit-perfect stream is negotiated for this source's exact rate/depth. Do not
-    // feed a next file of unknown decode depth into the same output stream.
-    if (cfg.bp) {
-      if (S.preloadedUrl) {
-        S.preloadedUrl = '';
-        safe(function () { H.clearNext(); });
-      }
+
+    // A bit-perfect stream is negotiated for this source's exact rate/depth.
+    if (cfg.bp || (S.st && S.st.bitPerfect)) {
+      invalidateGaplessQueue(true);
       return;
     }
+
     var mode = gapMode();
-    // native crossfade (bridge v4): tell Kotlin the length whenever it changes; 0 = plain gapless / off
     var xfMs = mode === 'xfade' && H.version >= 4 && typeof H.setCrossfade === 'function' ? Math.round(xfSec() * 1000) : 0;
     if (xfMs !== S.xfSent) { S.xfSent = xfMs; safe(function () { H.setCrossfade(xfMs); }); }
-    if (mode !== 'gapless' && !xfMs) { if (S.preloadedUrl) { S.preloadedUrl = ''; safe(function () { H.clearNext(); }); } return; }
+    if (mode !== 'gapless' && !xfMs) {
+      invalidateGaplessQueue(true);
+      return;
+    }
+
     var rem = S.durMs > 0 ? S.durMs - curMs() : 1e9;
-    var lead = xfMs ? xfMs + 6000 : 10000;                         // Kotlin starts holding back the tail ~(fade + 1.5 s) before the end: the next file must be queued by then
+    var lead = xfMs ? xfMs + 6000 : 10000;
     if (rem > lead || rem < 300) return;
-    var nt = safe(function () {
-      var st = getState(), idx = typeof root.peekNextIndex === 'function' ? root.peekNextIndex() : -1;
-      return idx >= 0 && idx !== st.activeTrackIndex ? st.songs[idx] : null;      // repeat-one / end of queue: let the page handle it
-    }, null);
-    if (!nt || !nt.isFile || !nt.fileUrl || nt.fileUrl === S.preloadedUrl || !(nt._nativeFileId || nt.fileName) || !canPlayTrack(nt)) return;
-    if (S.rgPending === nt.fileUrl) return;                         // RG lookup for this file already running
+
+    var nt = currentNextTrack();
+    if (!nt || !nt.isFile || !nt.fileUrl || !(nt._nativeFileId || nt.fileName) || !canPlayTrack(nt)) {
+      invalidateGaplessQueue(true);
+      return;
+    }
+
+    // Playlist/Next/Previous may change while the previous queue item is loaded or its tags are read.
+    if (S.preloadedUrl && S.preloadedUrl !== nt.fileUrl) invalidateGaplessQueue(true);
+    if (S.rgPending && S.rgPending !== nt.fileUrl) invalidateGaplessQueue(false);
+    if (S.preloadedUrl === nt.fileUrl || S.rgPending === nt.fileUrl) return;
+
+    var requestGeneration = ++S.rgGeneration;
+    var currentUrl = S.url;
+    var nextUrl = nt.fileUrl;
     var queue = function (db) {
+      // An older Promise must not clear a newer pending marker or enqueue its captured track.
+      if (requestGeneration !== S.rgGeneration || S.rgPending !== nextUrl) return;
       S.rgPending = '';
-      if (!S.active || S.preloadedUrl === nt.fileUrl) return;
-      // A ReplayGain lookup may resolve after bit-perfect became active; re-check here too.
-      if (cfg.bp || (S.st && S.st.bitPerfect)) { safe(function () { H.clearNext(); }); return; }
-      safe(function () { if (H.setNextReplayGain) H.setNextReplayGain(db); });   // before preloadNext: the engine uses it when the fade starts
-      if (preloadTrackByIdentity(nt)) S.preloadedUrl = nt.fileUrl;
+
+      var latest = currentNextTrack();
+      var latestRemaining = S.durMs > 0 ? S.durMs - curMs() : 1e9;
+      if (!S.active || S.paused || S.ended || S.url !== currentUrl ||
+          gapMode() !== mode || !latest || latest.fileUrl !== nextUrl ||
+          latestRemaining > lead || latestRemaining < 300) return;
+
+      // Bit-perfect may have been enabled since the lookup started.
+      if (cfg.bp || (S.st && S.st.bitPerfect)) {
+        invalidateGaplessQueue(true);
+        return;
+      }
+      safe(function () { if (H.setNextReplayGain) H.setNextReplayGain(db); });
+      if (preloadTrackByIdentity(nt)) S.preloadedUrl = nextUrl;
     };
-    if (xfMs && root.hxPA && root.hxPA.rgDb) { S.rgPending = nt.fileUrl; root.hxPA.rgDb(nt).then(queue, function () { queue(NaN); }); }
-    else queue(NaN);
+
+    if (xfMs && root.hxPA && root.hxPA.rgDb) {
+      S.rgPending = nextUrl;
+      try {
+        var pending = root.hxPA.rgDb(nt);
+        if (pending && typeof pending.then === 'function') pending.then(queue, function () { queue(NaN); });
+        else queue(Number.isFinite(pending) ? pending : NaN);
+      } catch (_) {
+        queue(NaN);
+      }
+    } else {
+      queue(NaN);
+    }
   }
 
   // ---- DSP push (Sound Lab -> native), debounced and de-duplicated ------------------------------------------------------------------
@@ -229,6 +280,7 @@
   }
   function startNative(t, url, startMs) {
     if (!playTrackByIdentity(t, { startMs: startMs || 0, title: t.title, artist: t.artist, bitPerfect: cfg.bp })) return false;
+    invalidateGaplessQueue(false);  // a new native source invalidates every previous async RG lookup
     S.active = true; syncWebOnly(); S.track = t; S.url = url; S.paused = false; S.ended = false; S.endedFired = false; S.lost = false; S.lastErr = '';
     S.durMs = 0; S.posMs = startMs || 0; S.t0 = now(); S.seekAt = 0; S.preloadedUrl = ''; S.adoptUrl = ''; S.gapCount = 0; S.xfSent = -1; lastCfg = '';
     quiesceReal();
@@ -240,7 +292,7 @@
   }
   // Native DSP has no stage/depth/height/room reverb or IR convolver: while a native track plays, the page hides those controls (CSS in index.html).
   function syncWebOnly() { safe(function () { root.document.documentElement.classList.toggle('hx-native-on', !!S.active); }); }
-  function stopNative() { S.active = false; syncWebOnly(); S.preloadedUrl = ''; S.adoptUrl = ''; root.clearTimeout(pushT); safe(function () { H.stop(); }); }
+  function stopNative() { invalidateGaplessQueue(false); S.active = false; syncWebOnly(); S.preloadedUrl = ''; S.adoptUrl = ''; root.clearTimeout(pushT); safe(function () { H.stop(); }); }
   function handback(wasPlaying, why) {                              // continue the same track on the web path
     var t = S.track, url = S.url, pos = curMs();
     stopNative();
