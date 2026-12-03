@@ -11,6 +11,7 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.util.Base64
 import android.webkit.JavascriptInterface
+import android.webkit.WebView
 import androidx.core.content.ContextCompat
 import com.hanacx.player.audio.BitPerfectRouter
 import com.hanacx.player.audio.DspPresets
@@ -40,7 +41,7 @@ class HanacBridge(private val ctx: Context, private val host: Host) {
         fun libraryChanged(count: Int)         // a scan finished (-1 = failed)
     }
 
-    @JavascriptInterface fun version(): Int = 9   // v8 adds a read-only Android system snapshot
+    @JavascriptInterface fun version(): Int = 9   // v9 adds stable SAF document-ID playback
 
     /** Read-only app/platform diagnostics. No device identifiers, file names, or file contents are returned. */
     @JavascriptInterface fun systemSnapshot(): String = try {
@@ -52,12 +53,19 @@ class HanacBridge(private val ctx: Context, private val host: Host) {
             ctx.checkSelfPermission("android.permission.POST_NOTIFICATIONS") == PackageManager.PERMISSION_GRANTED
         val recordAudioGranted = ctx.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         val versionCode = if (Build.VERSION.SDK_INT >= 28) packageInfo.longVersionCode else packageInfo.versionCode.toLong()
+        val webViewPackage = if (Build.VERSION.SDK_INT >= 26) WebView.getCurrentWebViewPackage() else null
+        val webViewVersionCode = if (webViewPackage != null && Build.VERSION.SDK_INT >= 28) webViewPackage.longVersionCode
+            else webViewPackage?.versionCode?.toLong() ?: 0L
         JSONObject()
             .put("available", true)
             .put("sdkInt", Build.VERSION.SDK_INT)
             .put("targetSdk", ctx.applicationInfo.targetSdkVersion)
             .put("versionName", packageInfo.versionName ?: "")
             .put("versionCode", versionCode)
+            .put("webViewPackage", webViewPackage?.packageName ?: "")
+            .put("webViewVersionName", webViewPackage?.versionName ?: "")
+            .put("webViewVersionCode", webViewVersionCode)
+            .put("webViewAvailable", webViewPackage != null)
             .put("notificationPermissionGranted", notificationGranted)
             .put("recordAudioPermissionGranted", recordAudioGranted)
             .put("folderGrantCount", folderCount)
