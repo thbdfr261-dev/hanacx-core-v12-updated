@@ -56,6 +56,17 @@ ok(jsBridge.includes('playById:') && jsBridge.includes('canPlayById:') &&
 ok(nativeUi.includes('playTrackByIdentity(t') && nativeUi.includes('canPlayTrack(t)') &&
    nativeUi.includes('preloadTrackByIdentity(nt)'),
    'native UI uses the same stable identity for play, Next/gapless preload, and capability checks');
+ok(nativeUi.includes('rgGeneration: 0') &&
+   nativeUi.includes('requestGeneration !== S.rgGeneration') &&
+   nativeUi.includes('var latest = currentNextTrack()') &&
+   nativeUi.includes('latest.fileUrl !== nextUrl') &&
+   nativeUi.includes('invalidateGaplessQueue(false)'),
+   'stale asynchronous ReplayGain results cannot preload an obsolete next track after source changes');
+const nativePageTest = read('tools/test_native_page.js');
+ok(nativePageTest.includes('stale ReplayGain result') &&
+   nativePageTest.includes('pending.resolve(3.5)') &&
+   nativePageTest.includes('preloadBeforeStaleResolve'),
+   'Chromium native-page harness covers Next/source-switch while ReplayGain is pending');
 
 ok(audit.includes('android.webview_version') && bridge.includes('WebView.getCurrentWebViewPackage()'),
    'System audit reports the active Android System WebView version needed to correlate Range behavior');
