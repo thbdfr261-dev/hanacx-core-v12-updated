@@ -12,6 +12,9 @@ const mockBridge = () => {
   window.HanacBridge = {
     version: () => 2, dacInfo: () => '{"found":false}', nowPlaying: (...a) => log('nowPlaying', ...a),
     canPlay: (n, s) => { log('canPlay', n, s); return M.canPlay && /^t\d\.flac$/.test(n); },
+    canPlayById: id => { log('canPlayById', id); return id === 'stable-id'; },
+    playPickedById: (id, start, t, a, bp) => { log('playPickedById', id, start, t, a, bp); M.pos = start; M.t0 = performance.now(); M.playing = true; M.ended = false; M.lost = false; M.err = ''; return id === 'stable-id'; },
+    preloadNextById: (id, t, a) => { log('preloadNextById', id, t, a); return id === 'stable-id'; },
     playPicked: (n, s, start, t, a, bp) => { log('playPicked', n, s, start, bp); M.pos = start; M.t0 = performance.now(); M.playing = true; M.ended = false; M.lost = false; M.err = ''; return true; },
     pause: () => { M.pos = cur(); M.playing = false; log('pause'); }, resume: () => { M.t0 = performance.now(); M.playing = true; M.lost = false; log('resume'); },
     seek: ms => { M.pos = ms; M.t0 = performance.now(); M.ended = false; log('seek', ms); }, stopNative: () => { M.playing = false; log('stopNative'); }, endSession: () => log('endSession'),
@@ -124,6 +127,19 @@ const mockBridge = () => {
      'late ReplayGain result from the previous track is discarded after Next/source switch');
   await ev(() => hxPA.gap('off')); await p.waitForTimeout(300);
   await ev(() => { window.HanacNative.version = 2; });
+
+  // 7d) a SAF library track must use its stable document ID for native play, not name+size.
+  const stableIdIndex = await ev(() => {
+    const i = state.songs.length;
+    state.songs.push({ id: 9901, title: 'Stable SAF track', artist: 'A', album: 'B', duration: 'FILE',
+      durSec: 0, format: 'FLAC Direct', isFile: true, fileUrl: URL.createObjectURL(new Blob(['stable'])),
+      fileName: 'same-name.flac', fileSize: 1234, _nativeSaf: true, _nativeFileId: 'stable-id', mimeType: 'audio/flac' });
+    return i;
+  });
+  await ev(i => playTrackByIndex(i), stableIdIndex); await p.waitForTimeout(250);
+  ok((await calls('playPickedById')).some(call => call[1] === 'stable-id') &&
+     await ev(i => state.activeTrackIndex === i && hxAudio.nativeActive, stableIdIndex),
+     'Android SAF library playback routes through the stable document ID bridge');
 
   // 8) settings panel
   await ev(() => { state.currentTab = 'settings'; state.settingsSubPage = 'audio'; renderApp(); }); await p.waitForTimeout(400);
