@@ -355,16 +355,25 @@
         // Prefer stable document IDs. Legacy tracks can be relinked by their full relative path;
         // name+size fallback is allowed only when both sides are unique, never for ambiguous duplicates.
         const haveById = new Map(state.songs.filter(t => t._nativeFileId).map(t => [String(t._nativeFileId), t]));
-        const legacyByPath = new Map(state.songs.filter(t => t.fileName && t._lrcPath).map(t => [String(t._lrcPath), t]));
+        const legacyByPath = new Map();
+        const relativeTrackPath = t => {
+          const folder = String(t._folderPath || '');
+          return (folder && folder !== 'Imported Storage' ? folder + '/' : '') + String(t.fileName || '');
+        };
+        state.songs.filter(t => t.fileName && t._folderPath).forEach(t => {
+          const key = relativeTrackPath(t).toLowerCase(), list = legacyByPath.get(key) || [];
+          list.push(t); legacyByPath.set(key, list);
+        });
         const legacyByKey = new Map();
         state.songs.filter(t => t.fileName && !t._nativeFileId).forEach(t => {
           const key = keyOf(t.fileName, t.fileSize), list = legacyByKey.get(key) || [];
           list.push(t); legacyByKey.set(key, list);
         });
-        const itemKeyCounts = new Map();
+        const itemKeyCounts = new Map(), itemPathCounts = new Map();
         items.filter(it => AUDIO_EXT.has(extOf(it.name))).forEach(it => {
-          const key = keyOf(it.name, it.size);
+          const key = keyOf(it.name, it.size), pathKey = String(it.path).toLowerCase();
           itemKeyCounts.set(key, (itemKeyCounts.get(key) || 0) + 1);
+          itemPathCounts.set(pathKey, (itemPathCounts.get(pathKey) || 0) + 1);
         });
 
         const fresh = [];
@@ -372,10 +381,11 @@
         for (const it of items) {
           if (!AUDIO_EXT.has(extOf(it.name))) continue;
           const url = window.nativeFileUrl(it), key = keyOf(it.name, it.size);
-          const pathKey = baseOf(it.path);
+          const pathKey = baseOf(it.path), relativePathKey = String(it.path).toLowerCase();
+          const pathCandidates = legacyByPath.get(relativePathKey) || [];
           const candidates = legacyByKey.get(key) || [];
           const old = (it.id && haveById.get(String(it.id))) ||
-            legacyByPath.get(pathKey) ||
+            (itemPathCounts.get(relativePathKey) === 1 && pathCandidates.length === 1 ? pathCandidates[0] : null) ||
             (itemKeyCounts.get(key) === 1 && candidates.length === 1 ? candidates[0] : null);
           const parts = it.path.split('/');
           const folderPath = parts.length > 1 ? parts.slice(0, -1).join('/') : 'Imported Storage';
@@ -388,6 +398,7 @@
             old._nativeSaf = true;
             old._lrcPath = pathKey;
             old._folderPath = folderPath;
+            old._nativePath = String(it.path);
             if (changed) relinked++;
             continue;
           }
@@ -398,7 +409,7 @@
             artist: 'Local Audio File', album: parts.length > 1 ? parts[parts.length - 2] : 'Imported Storage',
             duration: 'FILE', durSec: 0, format: `${ext} Direct`, isFile: true, fileUrl: url,
             fileName: it.name, fileSize: it.size, _nativeFileId: it.id ? String(it.id) : '',
-            mimeType: `audio/${ext.toLowerCase()}`, _embeddedLyrics: '', _nativeSaf: true, _lrcPath: pathKey, _folderPath: folderPath
+            mimeType: `audio/${ext.toLowerCase()}`, _embeddedLyrics: '', _nativeSaf: true, _lrcPath: pathKey, _folderPath: folderPath, _nativePath: String(it.path)
           };
           track.artworkKey = getTrackArtworkKey(track);
           const cached = state.persistedArtworkByTrackKey?.[track.artworkKey];
