@@ -15,7 +15,7 @@ function fixture(options) {
     cleartextTrafficAllowed: true, debuggableBuild: true
   };
   const native = {
-    available: true, version: 8,
+    available: true, version: 9,
     status: function () { return { mode: 'WEB', playing: true, error: '' }; },
     auditReport: function () { return { events: [] }; },
     systemSnapshot: function () { return system; },
@@ -81,6 +81,7 @@ assert.equal(report.coverage.length, 10);
 assert.equal(report.checks.find(x => x.id === 'playback.web_media').status, 'PASS');
 assert.equal(report.checks.find(x => x.id === 'android.snapshot').status, 'PASS');
 assert.equal(report.checks.find(x => x.id === 'android.webview_version').status, 'PASS');
+assert.equal(report.checks.find(x => x.id === 'android.bridge_version').status, 'PASS');
 assert.ok(report.checks.find(x => x.id === 'android.webview_version').detail.includes('149.0.7827.5'));
 assert.equal(report.checks.find(x => x.id === 'security.backup').status, 'PASS');
 assert.ok(Array.isArray(report.appRuntime.mediaDiagnostics), 'audit must include bounded media seek diagnostics');
@@ -93,6 +94,7 @@ assert.equal(report.summary.warning, report.checks.filter(x => x.status === 'WAR
 const noBridge = fixture({ noBridge: true }).context.window.hxRunFullSystemAudit();
 assert.equal(noBridge.checks.find(x => x.id === 'android.snapshot').status, 'NOT_TESTED');
 assert.equal(noBridge.checks.find(x => x.id === 'android.webview_version').status, 'NOT_TESTED');
+assert.equal(noBridge.checks.find(x => x.id === 'android.bridge_version').status, 'NOT_TESTED');
 assert.equal(noBridge.checks.find(x => x.id === 'build.source_review').status, 'NOT_TESTED');
 
 f.listeners.error({ message: 'synthetic test failure', filename: 'test.js' });
