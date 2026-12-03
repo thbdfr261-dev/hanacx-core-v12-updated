@@ -139,6 +139,13 @@
     add('dsp.backend', 'DSP & Sound Lab', 'Unified DSP backend adapter',
       adapter && typeof adapter.dispatch === 'function' ? 'PASS' : 'NOT_TESTED',
       adapter ? 'Backend adapter exists; mode=' + (adapter.mode || 'unknown') + '.' : 'Backend adapter unavailable.');
+    var backendMode = adapter && typeof adapter.mode === 'string' ? adapter.mode.toLowerCase() : 'unknown';
+    var backendExecutionStatus = backendMode === 'demo' ? 'WARNING' : 'NOT_TESTED';
+    var backendExecutionDetail = backendMode === 'demo'
+      ? 'Demo backend is a synthetic/test path; it does not prove that the current track PCM passes through DSP.'
+      : 'Backend mode=' + backendMode + '. Adapter presence/worker heartbeat is not proof of end-to-end PCM processing or audible output.';
+    add('dsp.backend_execution', 'DSP & Sound Lab', 'DSP execution path verification', backendExecutionStatus,
+      backendExecutionDetail, { mode: backendMode, currentTrackPcmVerified: false });
     if (mode === 'NATIVE' && native && typeof native.dspMeters === 'function') {
       var meters = safe(function () { return native.dspMeters(); }, null);
       add('dsp.native_meters', 'DSP & Sound Lab', 'Native DSP meters',
