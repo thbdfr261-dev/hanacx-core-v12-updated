@@ -321,6 +321,27 @@ int main() {
           sleepMs(100); const double got = (double)J(nPlayedFrames)(env, nullptr); J(nSetPaused)(env, nullptr, JNI_TRUE);
           CHECK(std::fabs(got - wantFrames) <= 4.0, "EOS drain: %.0f frames played, converted length of the accepted input is %.1f (v11 lost up to ~1000)", got, wantFrames);
           J(nClose)(env, nullptr); }
+
+        // 9h) priming: a barely-filled ring must NOT be drained in partial callbacks (heard as chopped sound). The device stays silent,
+        // counts no underrun and does not advance the position until ~80 ms are queued; then it plays the audio from its first frame.
+        { dev.nativeRate = 48000; dev.clear(); dev.clearRates();
+          CHECK(J(nOpen)(env, nullptr, 48000, 2, 0, 0, JNI_FALSE, JNI_FALSE) == JNI_TRUE, "prime test: open");
+          std::vector<float> A((size_t)20000 * 2, 0.3f); FArr a; a.f = A;
+          int off = 0; while (off < 300) off += J(nWrite)(env, nullptr, (jfloatArray)&a, off, 300 - off);      // 300 frames << prime threshold
+          dev.clear(); J(nSetPaused)(env, nullptr, JNI_FALSE); sleepMs(120);
+          auto o1 = snapshot(); size_t nz = 0; for (float x : o1) if (x != 0.0f) ++nz;
+          CHECK(nz == 0 && J(nPlayedFrames)(env, nullptr) == 0 && info()[4] == 0, "starved ring: silence (%zu non-zero), position %ld, underruns %d", nz, (long)J(nPlayedFrames)(env, nullptr), info()[4]);
+          while (off < 8000) off += J(nWrite)(env, nullptr, (jfloatArray)&a, off, 8000 - off);                 // now well above the threshold
+          for (int i = 0; i < 2000 && J(nPlayedFrames)(env, nullptr) < 7000; ++i) sleepMs(1);
+          CHECK(J(nPlayedFrames)(env, nullptr) >= 7000 && info()[4] == 0, "primed: playback starts and runs (%ld frames, underruns %d)", (long)J(nPlayedFrames)(env, nullptr), info()[4]);
+          // A real underrun re-primes instead of stuttering: drain, then feed a trickle below the threshold -> still silent.
+          for (int i = 0; i < 2000 && J(nBufferedFrames)(env, nullptr) > 0; ++i) sleepMs(1);
+          sleepMs(30); const jint u = info()[4]; CHECK(u >= 1, "drained ring is counted as an underrun (%d)", u);
+          dev.clear(); int off2 = 8000; while (off2 < 8200) off2 += J(nWrite)(env, nullptr, (jfloatArray)&a, off2, 8200 - off2); sleepMs(60);
+          auto o2 = snapshot(); size_t nz2 = 0; for (float x : o2) if (x != 0.0f) ++nz2;
+          CHECK(nz2 == 0, "after an underrun a trickle stays silent until re-primed (%zu non-zero samples)", nz2);
+          J(nSetPaused)(env, nullptr, JNI_TRUE); J(nClose)(env, nullptr); }
+
     }
     std::printf(fails ? "\n%d FAILED\n" : "\nALL PASSED\n", fails);
     return fails ? 1 : 0;
