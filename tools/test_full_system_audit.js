@@ -168,6 +168,7 @@ assert.ok(webAudio.includes('resumeAfterSeek') && webAudio.includes('seek_resume
 assert.ok(webAudio.includes('el.__hxSeekResumeWanted') && webAudio.includes('if ((resumeAfterSeek || el.__hxSeekResumeWanted) && state.isPlaying)'), 'Web seek must arm resume intent before asynchronous pause/seek events');
 assert.ok(webAudio.includes('sourceSwitching') && webAudio.includes('pause_ignored_source_switch') && webAudio.includes('stale_pause_ignored'), 'queued pause events from a retired media source must not stop the new source');
 assert.ok(playbackImport.includes('cancelPendingRadioPlayback') && playbackImport.includes('hxAudio.sourceSwitching = true'), 'file selection must cancel pending Radio work and mark source replacement');
+assert.ok(playbackImport.includes('playTrackRequestId') && playbackImport.includes('requestId !== playTrackRequestId'), 'stale local media play promises must not overwrite a newer play request');
 assert.ok(radioDirectory.includes('radioPlayRequestId') && radioDirectory.includes('cancelPendingRadioPlayback') && radioDirectory.includes('requestId !== radioPlayRequestId'), 'Radio async playlist resolution must reject stale play requests');
 assert.ok(playbackImport.includes("durEl.textContent = '…'"), 'local file without duration must show loading, not LIVE');
 assert.ok(folder.includes('basePlayTrack(idx);') && folder.indexOf('basePlayTrack(idx);') < folder.indexOf('hxHydrateNativeTrackMetadata(t)'), 'SAF tag warm-up must run after playback starts');
