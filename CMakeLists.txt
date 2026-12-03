@@ -55,6 +55,14 @@ hanacx_test(test_dsp tests/test_dsp.cpp)
 hanacx_test(test_posmap tests/test_posmap.cpp)
 hanacx_test(test_crossfade tests/test_crossfade.cpp)
 hanacx_test(test_resampling_writer tests/test_resampling_writer.cpp)
+
+# Oboe output contract: non-bit-perfect PCM must be finite and bounded in float/I16/24-in-I32,
+# with and without dither; the explicit bit-perfect float bypass must preserve samples unchanged.
+add_executable(test_oboe_pcm_guard tests/test_oboe_pcm_guard.cpp)
+target_include_directories(test_oboe_pcm_guard PRIVATE tests/fake_oboe)
+target_link_libraries(test_oboe_pcm_guard hanacx_core Threads::Threads)
+target_compile_options(test_oboe_pcm_guard PRIVATE -Wall -Wextra)
+add_test(NAME oboe_pcm_guard COMMAND test_oboe_pcm_guard)
 # Parity against the frozen v11 implementation: resampler, limiter, ring, spectrum / every DSP module and the whole chain.
 hanacx_test(test_core_parity tests/test_core_parity.cpp REFERENCE)
 hanacx_test(test_dsp_parity tests/test_dsp_parity.cpp REFERENCE)

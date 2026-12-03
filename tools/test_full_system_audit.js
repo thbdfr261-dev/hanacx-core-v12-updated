@@ -82,6 +82,9 @@ assert.ok(report.checks.length >= 30, 'must inspect many individual checks');
 assert.equal(report.coverage.length, 10);
 assert.equal(report.checks.find(x => x.id === 'playback.web_media').status, 'PASS');
 assert.equal(report.checks.find(x => x.id === 'android.snapshot').status, 'PASS');
+assert.equal(report.checks.find(x => x.id === 'dsp.backend_execution').status, 'WARNING',
+  'demo backend must not be reported as real track DSP processing');
+assert.equal(report.checks.find(x => x.id === 'dsp.backend_execution').evidence.currentTrackPcmVerified, false);
 assert.equal(report.checks.find(x => x.id === 'android.webview_version').status, 'PASS');
 assert.equal(report.checks.find(x => x.id === 'android.bridge_version').status, 'PASS');
 assert.match(report.checks.find(x => x.id === 'android.bridge_version').detail, /stable SAF identity API=available/);
@@ -170,6 +173,8 @@ assert.ok(mainActivity.includes('WindowCompat.setDecorFitsSystemWindows(window, 
 assert.ok(coverWarmup.includes('Warm the currently selected track and its successor'), 'cover warm-up must prioritize active and next tracks');
 assert.ok(nativeTrackPlayer.includes('fun onSeekApplied(ms: Long)'), 'native decoder must expose seek completion evidence');
 assert.ok(nativeTrackPlayer.includes('host.onSeekApplied(s)'), 'native decoder must report flushed seek targets');
+assert.match(nativeTrackPlayer, /codec\.flush\(\)[\s\S]{0,180}codec\.start\(\)/,
+  'MediaCodec must be restarted after flush before decoding resumes');
 assert.ok(playbackEngine.includes('native_seek_requested'), 'native seek requests must be traced');
 assert.ok(playbackEngine.includes('native_decoder_stop_wait') && playbackEngine.includes('old.join(1500)'), 'Native decoder shutdown must report its wait without risking concurrent JNI producers');
 assert.ok(playbackEngine.includes('native_seek_applied'), 'native seek completion must be traced');
