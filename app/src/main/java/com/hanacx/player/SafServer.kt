@@ -60,7 +60,7 @@ object SafServer {
             if (count <= 0) return 0
             if (prefixRemaining > 0) {
                 // Chromium narrows skip results to int internally.
-                val fakeSkipped = minOf(count, prefixRemaining, Int.MAX_VALUE.toLong())
+                val fakeSkipped = minOf(count, prefixRemaining).coerceAtMost(Int.MAX_VALUE.toLong())
                 prefixRemaining -= fakeSkipped
                 return fakeSkipped
             }
