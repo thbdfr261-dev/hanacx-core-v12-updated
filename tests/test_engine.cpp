@@ -102,6 +102,18 @@ int main() {
       CHECK(lastNf + 40 < nf.off + (size_t)M, "control: WITHOUT end-of-stream the tail stays inside the SRC (last audible %zu vs %zu)", lastNf, nf.off + (size_t)M);
       CHECK(r.inf[4] == 0, "no underruns: %d", r.inf[4]); }
 
+    // 3b) final non-bit-perfect PCM guard: NaN/Inf and out-of-range floats must never reach the device.
+    { const int N = 12000; auto in = sine(N, 2, 997.0, 48000.0, 0.35f);
+      in[2 * 1200] = std::numeric_limits<float>::quiet_NaN();
+      in[2 * 1201 + 1] = std::numeric_limits<float>::infinity();
+      in[2 * 1202] = -std::numeric_limits<float>::infinity();
+      in[2 * 1203 + 1] = 8.0f;
+      in[2 * 1204] = -8.0f;
+      auto r = play(48000, 2, false, 0, in); size_t invalid = 0, clipped = 0;
+      for (float x : r.out) { if (!std::isfinite(x)) ++invalid; if (std::isfinite(x) && (x < -1.00001f || x > 1.00001f)) ++clipped; }
+      CHECK(!r.out.empty() && invalid == 0 && clipped == 0,
+        "non-bit-perfect float output guard: samples=%zu non-finite=%zu out-of-range=%zu", r.out.size(), invalid, clipped); }
+
     // 4) 5.1 -> stereo downmix (LFE dropped, centre/rears at -3 dB, 1/(1+c) scaling)
     { dev.nativeRate = 48000; const int N = 20000; std::vector<float> in((size_t)N * 6); const float fl = .5f, fr = .25f, fc = .4f, lfe = .9f, bl = .2f, br = .1f;
       for (int i = 0; i < N; ++i) { float* x = &in[(size_t)i * 6]; x[0] = fl; x[1] = fr; x[2] = fc; x[3] = lfe; x[4] = bl; x[5] = br; }
