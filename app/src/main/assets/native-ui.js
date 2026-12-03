@@ -162,6 +162,15 @@
   function xfSec() { return safe(function () { return root.hxPA && root.hxPA.xfSec ? root.hxPA.xfSec() : 4; }, 4); }
   function checkGapless() {
     if (!S.active || S.paused || S.ended || !(H.version >= 3)) return;
+    // A bit-perfect stream is negotiated for this source's exact rate/depth. Do not
+    // feed a next file of unknown decode depth into the same output stream.
+    if (S.st && S.st.bitPerfect) {
+      if (S.preloadedUrl) {
+        S.preloadedUrl = '';
+        safe(function () { H.clearNext(); });
+      }
+      return;
+    }
     var mode = gapMode();
     // native crossfade (bridge v4): tell Kotlin the length whenever it changes; 0 = plain gapless / off
     var xfMs = mode === 'xfade' && H.version >= 4 && typeof H.setCrossfade === 'function' ? Math.round(xfSec() * 1000) : 0;
