@@ -38,7 +38,7 @@ ok(importer.includes('/saf/id/') && importer.includes('_nativeFileId') &&
    importer.includes('itemKeyCounts.get(key) === 1'),
    'Android library URLs and track records carry unique IDs; legacy relinking is limited to unambiguous files');
 ok(saf.includes('PickedFiles.findById(fileId)') &&
-   saf.includes('PickedFiles.find(name, size)'),
+   saf.includes('PickedFiles.find(name, sizeHint)'),
    'SAF server resolves new ID URLs and still accepts legacy name/size URLs');
 ok(saf.includes('fileStream.channel.position(afd.startOffset + start)'),
    'SAF descriptor channel uses the absolute file position required by AssetFileDescriptor');
