@@ -29,8 +29,10 @@ ok(library.includes('MessageDigest.getInstance("SHA-256")') &&
    library.includes('.put("id", it.id)'),
    'Kotlin derives, persists, resolves, and exports stable document IDs');
 ok(library.includes('putString("idMap", ids.toString())') &&
-   library.includes('fun find(name: String, size: Long)'),
-   'legacy chooser lookup is retained while stable IDs persist separately');
+   library.includes('fun find(name: String, size: Long)') &&
+   library.includes('LinkedHashSet<Uri>') &&
+   library.includes('map["$name|$size"]?.singleOrNull()'),
+   'legacy chooser lookup is retained, but ambiguous name/size collisions cannot select an arbitrary URI');
 
 ok(importer.includes('/saf/id/') && importer.includes('_nativeFileId') &&
    importer.includes('itemKeyCounts.get(key) === 1'),
