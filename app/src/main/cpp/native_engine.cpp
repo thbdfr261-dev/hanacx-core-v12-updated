@@ -56,6 +56,10 @@ struct Engine {
     int inTailLeft = -1;                                      // -1 = not finished, >0 = zero frames still to feed inRs, 0 = tail flushed
     int reqRate = 0, channels = 2, srcCh = 2;
     bool resampled = false, limiter = false, bitPerfect = false;
+    // Audio-thread only: avoid draining a nearly empty ring while the decoder is still producing PCM.
+    // Re-prime after an underrun or a flush (seek) instead of emitting repeated partial callbacks.
+    bool primed = false;
+    size_t primeFrames = 4096;
     float gain = 0.0f;                   // audio-thread only: pause/resume ramp (~8 ms), exactly 1.0 when idle -> bit-exact
     float step = 0.01f;
     uint32_t epoch = 0;
@@ -85,13 +89,20 @@ struct Engine {
     }
 
     void render(float* out, int frames, int ch) {
-        if (ring.serviceFlush()) { played.store(0, std::memory_order_relaxed); if (dspAllowed) dsp.reset(); }
+        if (ring.serviceFlush()) { played.store(0, std::memory_order_relaxed); if (dspAllowed) dsp.reset(); primed = false; }
         const float target = paused.load(std::memory_order_relaxed) ? 0.0f : 1.0f;
         if (target == 0.0f && gain == 0.0f) { std::memset(out, 0, sizeof(float) * (size_t)frames * ch); return; }
+        if (!primed) {
+            if (ring.readAvailable() < primeFrames && !eos.load(std::memory_order_relaxed)) {
+                std::memset(out, 0, sizeof(float) * (size_t)frames * ch);
+                return; // wait for a contiguous lead; do not advance the playback clock
+            }
+            primed = true;
+        }
         const size_t n = ring.read(out, (size_t)frames);
         if (n < (size_t)frames) {
             std::memset(out + n * ch, 0, sizeof(float) * ((size_t)frames - n) * ch);
-            if (!eos.load(std::memory_order_relaxed)) underruns.fetch_add(1, std::memory_order_relaxed);
+            if (!eos.load(std::memory_order_relaxed)) { underruns.fetch_add(1, std::memory_order_relaxed); primed = false; }
         }
         played.fetch_add((int64_t)n, std::memory_order_relaxed);
         if (dspAllowed) {
@@ -264,6 +275,7 @@ JNIEXPORT jboolean JNICALL Java_com_hanacx_player_audio_NativeEngine_nOpen(
     e->useRs = useRs; e->resampled = useRs || oboeConverts; e->rsRatio = useRs ? (double)devRate / effSrc : 1.0;
     e->pos.reset(0, e->rsRatio);
     e->step = 1.0f / (0.008f * (float)std::max(8000, e->sink.actualRate()));
+    e->primeFrames = std::min<size_t>(e->ring.capacityFrames() / 2, (size_t)std::max(2048, (int)((int64_t)std::max(8000, e->sink.actualRate()) * 8 / 100))); // nominal ~80 ms
     e->bitPerfect = bp; e->dspAllowed = !bp;
     e->rg.prepare((double)dspRate, 20.0);
     e->rgTarget.store((float)hanacx::dsp::dbToLin(bp ? 0.0 : (double)gReplayGainDb));
