@@ -561,7 +561,8 @@
                     if (!el.paused) { record('stale_pause_ignored'); return; }
                     // Preserve the user's play intent if WebView transiently pauses while seeking.
                     // Explicit UI pause sets state.isPlaying=false before this event and cancels recovery.
-                    if (resumeAfterSeek && state.isPlaying) {
+                    if ((resumeAfterSeek || el.__hxSeekResumeWanted) && state.isPlaying) {
+                        resumeAfterSeek = true;
                         // Some WebView builds dispatch pause after seeked; keep play intent until
                         // the new position is ready, then explicitly resume once.
                         resumeIfNeeded();
