@@ -159,6 +159,7 @@ assert.match(playbackEngine, /postDelayed\(nativeSeekCommit, 150L\)/, 'Native se
 assert.ok(playbackImport.includes('if (!hxAudio.nativeActive) hxAudio.stopGenerators();'), 'track switch must not pause active Native facade');
 assert.ok(playbackImport.includes('function startScrubProgress(e)') && playbackImport.includes('function moveScrubProgress(e)') && playbackImport.includes('function endScrubProgress(e)'), 'mini player must support pointer drag seek');
 assert.ok(playbackImport.includes('progressScrub = null;') && playbackImport.includes('pending.media.currentTime = target'), 'drag seek must commit one final media position, not seek on every pointer move');
+assert.ok(playbackImport.includes('if (progressScrub) return;') && playbackImport.includes('if (state.isPlaying) state.virtualTime += 0.25'), 'paused playback must show the actual seek position without advancing virtual time');
 assert.ok(indexHtml.includes('onpointerdown="startScrubProgress(event)"') && indexHtml.includes('onpointermove="moveScrubProgress(event)"') && indexHtml.includes('onpointerup="endScrubProgress(event)"'), 'mini player progress bar must wire touch pointer lifecycle');
 assert.ok(indexHtml.includes('touch-action: none;'), 'mini player seek track must reserve touch gestures for seeking');
 assert.ok(libraryJs.includes("(state.sourceType === 'file' || state.sourceType === 'synth')"), 'library playing state must exclude radio streams');
