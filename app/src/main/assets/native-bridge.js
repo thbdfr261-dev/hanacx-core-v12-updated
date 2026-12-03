@@ -82,7 +82,7 @@
     rescan: function () { if (typeof B.rescanLibrary === 'function') B.rescanLibrary(); },
     folders: function () { try { return JSON.parse(B.libraryFolders()); } catch (e) { return []; } },
     removeFolder: function (uri) { if (typeof B.removeFolder === 'function') B.removeFolder(uri); },
-    /** -> [{name,size,path,mtime}] (audio + .lrc) from the last scan; play with playByName(name,size). */
+    /** -> [{id,name,size,path,mtime}] (audio + .lrc); use stable-ID methods for Android folder-library tracks. */
     library: function () { try { return JSON.parse(B.libraryJson()); } catch (e) { return []; } },
     _onLibrary: function (n) { if (typeof H.onLibrary === 'function') { try { H.onLibrary(n); } catch (e) {} } },
     pause: function () { B.pause(); },
