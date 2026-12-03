@@ -249,7 +249,10 @@ class NativeTrackPlayer(
                         return null
                     }
                     ex.seekTo(s * 1000, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
-                    codec.flush(); inEos = false; outEos = false; eosFlushed = false; eos = false
+                    codec.flush()
+                    // MediaCodec enters the Flushed state here; restart it before the next dequeue/queue cycle.
+                    codec.start()
+                    inEos = false; outEos = false; eosFlushed = false; eos = false
                     dropUntilUs = s * 1000
                     NativeEngine.nXfadeRgEnd(true); xfRamp = false         // a seek inside the new track: settle on its ReplayGain
                     NativeEngine.nFlush()                                  // also drops a captured tail / running fade inside the engine
