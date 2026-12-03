@@ -16,6 +16,7 @@ const bridge = read('app/src/main/java/com/hanacx/player/HanacBridge.kt');
 const importer = read('app/src/main/assets/js/features/folder-scan-lyrics-import.js');
 const jsBridge = read('app/src/main/assets/native-bridge.js');
 const nativeUi = read('app/src/main/assets/native-ui.js');
+const audit = read('app/src/main/assets/js/features/full-system-audit.js');
 
 // Two documents can have identical display names and lengths but must never share an identity.
 const stableId = uri => crypto.createHash('sha256').update(uri, 'utf8').digest('hex');
@@ -41,7 +42,7 @@ ok(saf.includes('fileStream.channel.position(afd.startOffset + start)'),
    'SAF descriptor channel uses the absolute file position required by AssetFileDescriptor');
 ok(saf.includes('class PrefixSkipInputStream') &&
    saf.includes('PrefixSkipInputStream(explicitRangeStart, bounded)') &&
-   saf.includes('Content-Range'),
+   saf.includes('coerceAtMost(Int.MAX_VALUE.toLong())') && saf.includes('Content-Range'),
    'single explicit 206 ranges compensate for WebView double-skipping without wrapping suffix ranges');
 
 ok(bridge.includes('fun playPickedById(') && bridge.includes('fun canPlayById(') &&
@@ -53,6 +54,9 @@ ok(jsBridge.includes('playById:') && jsBridge.includes('canPlayById:') &&
 ok(nativeUi.includes('playTrackByIdentity(t') && nativeUi.includes('canPlayTrack(t)') &&
    nativeUi.includes('preloadTrackByIdentity(nt)'),
    'native UI uses the same stable identity for play, Next/gapless preload, and capability checks');
+
+ok(audit.includes('android.webview_version') && bridge.includes('WebView.getCurrentWebViewPackage()'),
+   'System audit reports the active Android System WebView version needed to correlate Range behavior');
 
 console.log(fails ? fails + ' FAILED' : 'all SAF identity/range contract tests passed');
 process.exit(fails ? 1 : 0);
