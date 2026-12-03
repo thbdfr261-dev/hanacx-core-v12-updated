@@ -134,6 +134,15 @@
             audioEl: null,
             // True while src is being replaced. Queued pause events from the old resource must not stop the new source.
             sourceSwitching: false,
+            sourceSwitchUntil: 0,
+            // A retired resource can queue a pause after src changes. Bound the guard so it cannot swallow later pauses.
+            beginSourceSwitch(ms) { this.sourceSwitching = true; this.sourceSwitchUntil = Date.now() + (ms || 1500); },
+            clearSourceSwitch() { this.sourceSwitching = false; this.sourceSwitchUntil = 0; },
+            isSourceSwitching() {
+                if (!this.sourceSwitching) return false;
+                if (Date.now() > this.sourceSwitchUntil) { this.clearSourceSwitch(); return false; }
+                return true;
+            },
             mediaSourceNode: null,
             mediaDiagnostics: [],
             leadAudioEl: null, backingAudioEl: null,
@@ -541,6 +550,11 @@
                 ['loadstart', 'loadedmetadata', 'canplay', 'playing', 'waiting', 'stalled', 'suspend', 'emptied', 'error', 'ended', 'seeking', 'seeked'].forEach(name => {
                     el.addEventListener(name, () => {
                         record(name);
+                        // A new media resource invalidates deferred seek intent from the retired resource.
+                        if (name === 'loadstart' && live()) {
+                            resumeAfterSeek = false;
+                            el.__hxSeekResumeWanted = false;
+                        }
                         if (name === 'seeking' && live()) resumeAfterSeek = !!(el.__hxSeekResumeWanted || (state.isPlaying && !el.paused));
                         if (name === 'seeked' || name === 'canplay') resumeIfNeeded();
                     });
@@ -555,7 +569,7 @@
                 el.addEventListener('pause', () => {
                     if (!live()) return;
                     // A pause task from the previous src can run after the new src has started.
-                    if (this.sourceSwitching) { record('pause_ignored_source_switch'); return; }
+                    if (this.isSourceSwitching()) { record('pause_ignored_source_switch'); return; }
                     if (!['file', 'stream'].includes(state.sourceType)) return;
                     if (!el.paused) { record('stale_pause_ignored'); return; }
                     // Preserve the user's play intent if WebView transiently pauses while seeking.
@@ -575,7 +589,7 @@
                 });
                 el.addEventListener('playing', () => {
                     if (!live() || !['file', 'stream'].includes(state.sourceType)) return;
-                    this.sourceSwitching = false;
+                    this.clearSourceSwitch();
                     resumeAfterSeek = false;
                     el.__hxSeekResumeWanted = false;
                     state.isPlaying = true;
@@ -593,7 +607,7 @@
                 });
                 el.addEventListener('error', () => {
                     if (!live()) return;
-                    this.sourceSwitching = false;
+                    this.clearSourceSwitch();
                     el.__hxSeekResumeWanted = false;
                     if (!['file', 'stream'].includes(state.sourceType)) return;
                     state.isPlaying = false;

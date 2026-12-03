@@ -73,6 +73,8 @@ class NativeTrackPlayer(
     private enum class Kind { FIRST, NEXT, REDO }
 
     override fun run() {
+        // This is the PCM producer, not Oboe's callback thread; keep it responsive under WebView/UI load.
+        try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO) } catch (_: Throwable) {}
         var cur = uri; var start = startMs; var kind = Kind.FIRST
         while (!stopReq) {
             val next = decodeOne(cur, start, kind)

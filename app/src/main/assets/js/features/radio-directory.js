@@ -272,7 +272,8 @@
           if (requestId !== radioPlayRequestId) return;
 
           // Pause the old source only after this request is still current.
-          hxAudio.sourceSwitching = true;
+          hxAudio.beginSourceSwitch();
+          hxAudio.audioEl.__hxSeekResumeWanted = false;
           hxAudio.stopGenerators();
           state.radio.activeStation = { ...station, url: resolvedUrl };
           state.streamUrl = resolvedUrl;
@@ -299,7 +300,7 @@
           }).catch(() => {
             if (requestId !== radioPlayRequestId || state.sourceType !== 'stream' ||
                 state.radio.activeStation?.url !== resolvedUrl) return;
-            hxAudio.sourceSwitching = false;
+            hxAudio.clearSourceSwitch();
             state.isPlaying = false;
             updateHeaderVisualIndicators();
             renderApp();
@@ -307,7 +308,7 @@
           });
         } catch (error) {
           if (requestId !== radioPlayRequestId) return;
-          hxAudio.sourceSwitching = false;
+          hxAudio.clearSourceSwitch();
           state.isPlaying = false;
           updateHeaderVisualIndicators();
           renderApp();
