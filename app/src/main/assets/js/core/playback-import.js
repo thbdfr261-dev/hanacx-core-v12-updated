@@ -189,9 +189,11 @@
             return result;
         }
 
+        let playTrackRequestId = 0;
         function playTrackByIndex(idx) {
             const track = state.songs[idx];
             if (!track) return;
+            const requestId = ++playTrackRequestId;
 
             // A pending playlist resolver must not steal the player after the user chooses a file.
             if (typeof window.cancelPendingRadioPlayback === 'function') window.cancelPendingRadioPlayback();
@@ -216,7 +218,8 @@
                     hxAudio.audioEl.src = track.fileUrl;
                     const pp = hxAudio.audioEl.play();
                     if (pp && pp.catch) pp.catch(err => {
-                        if (state.activeTrackIndex !== idx || state.sourceType !== 'file' || hxAudio.audioEl.src !== track.fileUrl) return;
+                        if (requestId !== playTrackRequestId || state.activeTrackIndex !== idx ||
+                            state.sourceType !== 'file' || hxAudio.audioEl.src !== track.fileUrl) return;
                         hxAudio.sourceSwitching = false;
                         state.isPlaying = false;
                         if (!err || err.name !== 'AbortError') showToast('เล่นไฟล์ไม่สำเร็จ: เบราว์เซอร์ไม่รองรับรูปแบบนี้');
@@ -237,6 +240,7 @@
         }
 
         function switchTestSourceType(type) {
+            playTrackRequestId += 1;
             if (typeof window.cancelPendingRadioPlayback === 'function') window.cancelPendingRadioPlayback();
             stopBrowserCapture(true);
             hxAudio.init();
