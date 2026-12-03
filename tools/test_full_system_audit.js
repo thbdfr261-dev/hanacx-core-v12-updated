@@ -44,7 +44,7 @@ function fixture(options) {
   const window = {
     HanacNative: options.noBridge ? null : native,
     AURA_MEDIA_DB: { get: function () {}, put: function () {} },
-    AURA_RADIO: { S: {} }, HANACX_BRIDGE: { mode: 'demo', dispatch: function () {} },
+    AURA_RADIO: { S: {} }, HANACX_BRIDGE: { mode: options.backendMode || 'demo', dispatch: function () {} },
     isSecureContext: true, addEventListener: function (name, fn) { listeners[name] = fn; },
     switchTab: function () {}, renderSettingsTab: function () {}, renderLibraryTab: function () {},
     renderRadioTab: function () {}, fetchGlobalRadioStations: function () {}, playRadioStation: function () {},
@@ -81,6 +81,16 @@ assert.equal(report.schemaVersion, 2);
 assert.ok(report.checks.length >= 30, 'must inspect many individual checks');
 assert.equal(report.coverage.length, 10);
 assert.equal(report.checks.find(x => x.id === 'playback.web_media').status, 'PASS');
+assert.equal(report.checks.find(x => x.id === 'dsp.execution_path').status, 'WARNING',
+  'demo backend must never be represented as real song-PCM DSP processing');
+assert.equal(report.checks.find(x => x.id === 'dsp.execution_path').evidence.pcmProcessingVerified, false);
+const wasmAudit = fixture({ backendMode: 'wasm' }).context.window.hxRunFullSystemAudit();
+assert.equal(wasmAudit.checks.find(x => x.id === 'dsp.execution_path').status, 'WARNING',
+  'synthetic WASM worker heartbeat must not be represented as processed song PCM');
+const nativeSelectedAudit = fixture({ backendMode: 'native' }).context.window.hxRunFullSystemAudit();
+assert.equal(nativeSelectedAudit.checks.find(x => x.id === 'dsp.execution_path').status, 'NOT_TESTED',
+  'native backend selection without active native playback is not runtime proof');
+
 assert.equal(report.checks.find(x => x.id === 'android.snapshot').status, 'PASS');
 assert.equal(report.checks.find(x => x.id === 'android.webview_version').status, 'PASS');
 assert.equal(report.checks.find(x => x.id === 'android.bridge_version').status, 'PASS');
