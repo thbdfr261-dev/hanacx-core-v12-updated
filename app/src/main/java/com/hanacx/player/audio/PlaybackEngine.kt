@@ -225,7 +225,7 @@ object PlaybackEngine {
     }
     private fun releaseRouting() {
         routedDac?.let { try { BitPerfectRouter(app).clear(it) } catch (_: Exception) {} }
-        routedDac = null; bitPerfectActive = false
+        routedDac = null; bitPerfectActive = false; bpIntBits = 0; dacName = ""
     }
 
     /**
