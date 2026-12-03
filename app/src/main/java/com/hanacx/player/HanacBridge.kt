@@ -40,7 +40,7 @@ class HanacBridge(private val ctx: Context, private val host: Host) {
         fun libraryChanged(count: Int)         // a scan finished (-1 = failed)
     }
 
-    @JavascriptInterface fun version(): Int = 8   // v8 adds a read-only Android system snapshot
+    @JavascriptInterface fun version(): Int = 9   // v8 adds a read-only Android system snapshot
 
     /** Read-only app/platform diagnostics. No device identifiers, file names, or file contents are returned. */
     @JavascriptInterface fun systemSnapshot(): String = try {
@@ -173,8 +173,17 @@ class HanacBridge(private val ctx: Context, private val host: Host) {
         return true
     }
 
-    /** True when this file was picked through the chooser, i.e. native can play it (lets the page decide before it stops anything). */
+    /** Stable identity path for files supplied by the Android folder scanner. */
+    @JavascriptInterface fun playPickedById(fileId: String, startMs: Long, title: String?, artist: String?, bitPerfect: Boolean): Boolean {
+        val uri = PickedFiles.findById(fileId) ?: return false
+        PlaybackEngine.playNative(uri, startMs, title ?: "HANAC-X", artist, bitPerfect)
+        startService()
+        return true
+    }
+
+    /** Legacy name/size lookup remains for files selected through the system chooser. */
     @JavascriptInterface fun canPlay(fileName: String, size: Long): Boolean = PickedFiles.find(fileName, size) != null
+    @JavascriptInterface fun canPlayById(fileId: String): Boolean = PickedFiles.findById(fileId) != null
     /** Software volume 0..1 for native playback. False = not applied (bit-perfect: use the system / DAC volume). */
     @JavascriptInterface fun setVolume(v: Double): Boolean = PlaybackEngine.setVolume(v.toFloat())
     /** System media volume 0..1: the way to change the level in bit-perfect mode without touching the samples. */
@@ -195,9 +204,15 @@ class HanacBridge(private val ctx: Context, private val host: Host) {
      * ReplayGain and embedded lyrics for supported containers. Only a bounded 512 KiB
      * prefix is read, and no PCM/audio payload is retained.
      */
-    @JavascriptInterface fun fileMetadata(fileName: String, size: Long): String {
+    @JavascriptInterface fun fileMetadata(fileName: String, size: Long): String =
+        fileMetadataFor(PickedFiles.find(fileName, size))
+
+    @JavascriptInterface fun fileMetadataById(fileId: String): String =
+        fileMetadataFor(PickedFiles.findById(fileId))
+
+    private fun fileMetadataFor(uri: Uri?): String {
         val out = JSONObject().put("available", false)
-        val uri = PickedFiles.find(fileName, size) ?: return out.put("error", "file_not_found").toString()
+        if (uri == null) return out.put("error", "file_not_found").toString()
         var retriever: MediaMetadataRetriever? = null
         try {
             val mr = MediaMetadataRetriever()
@@ -301,6 +316,11 @@ class HanacBridge(private val ctx: Context, private val host: Host) {
     @JavascriptInterface fun preloadNext(fileName: String, size: Long, title: String?, artist: String?): Boolean {
         val uri = PickedFiles.find(fileName, size) ?: return false
         PlaybackEngine.preloadNextNative(uri, title ?: fileName, artist)
+        return true
+    }
+    @JavascriptInterface fun preloadNextById(fileId: String, title: String?, artist: String?): Boolean {
+        val uri = PickedFiles.findById(fileId) ?: return false
+        PlaybackEngine.preloadNextNative(uri, title ?: "HANAC-X", artist)
         return true
     }
     @JavascriptInterface fun clearNext() = PlaybackEngine.preloadNextNative(null, null, null)
