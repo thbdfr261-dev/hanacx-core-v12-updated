@@ -120,6 +120,6 @@ vm.runInContext(source, context, { filename: 'library-cover-warmup.js' });
     _folderPath: 'Music/Album', artworkUrl: '', artworkKey: '', _nativeSaf: true };
   state.songs.push(withoutArt);
   await context.window.warmLibraryCovers();
-  assert.equal(onlineLookups, 1, 'iTunes lookup remains the fallback when no embedded image exists');
+  assert.equal(onlineLookups, 2, 'online lookup remains a fallback after the transient failure and for tracks without embedded art');
   console.log('PASS  SAF library warm-up: persistent tags/cover across regenerated IDs, bounded range, online fallback');
 })().catch(error => { console.error(error); process.exitCode = 1; });
