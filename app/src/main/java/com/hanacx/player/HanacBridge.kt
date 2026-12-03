@@ -358,7 +358,7 @@ class HanacBridge(private val ctx: Context, private val host: Host) {
     @JavascriptInterface fun removeFolder(uri: String) { LibraryStore.removeTree(ctx, Uri.parse(uri)); host.libraryChanged(-2) }
     /** Async: calls HanacNative._onLibrary(count) when done. */
     @JavascriptInterface fun rescanLibrary() = LibraryStore.rescanAsync(ctx) { host.libraryChanged(it) }
-    /** [{name,size,path,mtime}] from the last scan (audio + .lrc), path relative to the granted folder. */
+    /** [{id,name,size,path,mtime}] from the last scan (audio + .lrc), path relative to the granted folder. */
     @JavascriptInterface fun libraryJson(): String = LibraryStore.json()
 
     private fun startService() =
