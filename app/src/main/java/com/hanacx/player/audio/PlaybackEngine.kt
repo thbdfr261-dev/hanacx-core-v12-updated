@@ -174,6 +174,10 @@ object PlaybackEngine {
             return true
         }
 
+        // The producer has stopped before openOutput() is reached. Close the current sink
+        // before clearing Android's preferred mixer attributes for its old DAC route.
+        NativeEngine.nClose()
+        openKey = ""
         releaseRouting()
         var deviceId = 0
         var intBits = 0
