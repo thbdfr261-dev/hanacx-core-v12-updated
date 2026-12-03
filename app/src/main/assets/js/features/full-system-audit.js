@@ -201,8 +201,10 @@
     add('android.bridge_version', 'Android Integration', 'Native bridge API version',
       native && Number(native.version) >= 9 && typeof native.systemSnapshot === 'function' ? 'PASS' :
         (native && Number(native.version) > 0 ? 'WARNING' : 'NOT_TESTED'),
-      native ? 'Bridge version=' + Number(native.version || 0) + '; platform snapshot API=' +
-        (typeof native.systemSnapshot === 'function' ? 'available' : 'missing') + '.' : 'HanacNative wrapper is unavailable.');
+      native ? 'Bridge version=' + Number(native.version || 0) + '; stable SAF identity API=' +
+        (typeof native.playById === 'function' && typeof native.canPlayById === 'function' ? 'available' : 'missing') +
+        '; platform snapshot API=' + (typeof native.systemSnapshot === 'function' ? 'available' : 'missing') + '.' :
+        'HanacNative wrapper is unavailable.');
     var nativeEvents = nativeTrace && Array.isArray(nativeTrace.events) ? nativeTrace.events : [];
     add('android.trace', 'Android Integration', 'Native metadata event trace', nativeEvents.length ? 'PASS' : 'NOT_TESTED',
       nativeEvents.length ? nativeEvents.length + ' bounded metadata events are available.' :
