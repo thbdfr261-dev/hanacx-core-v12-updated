@@ -11,8 +11,9 @@ import org.json.JSONObject
 import java.security.MessageDigest
 
 /**
- * Maps "name|size" -> content:// Uri so JS (which only sees a File) can ask native to play it.
- * The map is saved to SharedPreferences and every Uri is backed by a persistable SAF grant, so it survives an app restart.
+ * Maintains a legacy "name|size" -> set of content:// Uris for chooser compatibility, plus stable document-ID lookup for SAF library tracks.
+ * Legacy lookup succeeds only when its key resolves to one Uri; ambiguous keys are left to the Web playback path.
+ * Both indexes are saved to SharedPreferences and each Uri is backed by a persistable SAF grant.
  * Two sources: files picked with the chooser (ACTION_OPEN_DOCUMENT) and folders granted with ACTION_OPEN_DOCUMENT_TREE (scanned in Kotlin).
  */
 object PickedFiles {
