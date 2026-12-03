@@ -147,6 +147,12 @@ const mockBridge = () => {
   ok(/NATIVE PLAYBACK/.test(panel) && /44100 Hz → อุปกรณ์ 48000 Hz/.test(panel), 'settings panel renders and shows the real source -> device rates');
   await ev(() => hxNativeUI.set('dither', '2')); ok(await ev(() => window.__mock.dither === 2), 'dither select -> bridge');
   await ev(() => hxNativeUI.set('vol', '0.5')); ok(await ev(() => window.__mock.vol === 0.5), 'volume slider -> bridge');
+  // Repeated requests for the already-selected Bit-perfect state must not stop/reopen the decoder.
+  const bpPlayCount = (await calls('playPicked')).length, bpStopCount = (await calls('stopNative')).length;
+  await ev(() => hxNativeUI.set('bp', false)); await ev(() => hxNativeUI.set('bp', false));
+  ok((await calls('playPicked')).length === bpPlayCount && (await calls('stopNative')).length === bpStopCount,
+     'idempotent Bit-perfect setting: repeated same-value toggles do not restart Native playback');
+
   // 8b) bit-perfect: the slider drives the SYSTEM volume (software gain untouched), label switches, slider follows the system value
   await ev(() => { window.__mock.bp = true; window.__mock.vol = null; }); await p.waitForTimeout(1500);
   ok(await ev(() => document.getElementById('hx-native-vol-lbl').textContent.indexOf('ระบบ') >= 0 && Math.abs(+document.getElementById('hx-native-vol').value - 0.4) < 0.01), 'bit-perfect: label says system volume, slider shows the system level');
