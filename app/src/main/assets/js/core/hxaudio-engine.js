@@ -132,6 +132,8 @@
 
             // Local Audio File, Pink Noise & Sine Sweep
             audioEl: null,
+            // True while src is being replaced. Queued pause events from the old resource must not stop the new source.
+            sourceSwitching: false,
             mediaSourceNode: null,
             mediaDiagnostics: [],
             leadAudioEl: null, backingAudioEl: null,
@@ -539,12 +541,13 @@
                 ['loadstart', 'loadedmetadata', 'canplay', 'playing', 'waiting', 'stalled', 'suspend', 'emptied', 'error', 'ended', 'seeking', 'seeked'].forEach(name => {
                     el.addEventListener(name, () => {
                         record(name);
-                        if (name === 'seeking' && live()) resumeAfterSeek = !!(state.isPlaying && !el.paused);
+                        if (name === 'seeking' && live()) resumeAfterSeek = !!(el.__hxSeekResumeWanted || (state.isPlaying && !el.paused));
                         if (name === 'seeked' || name === 'canplay') resumeIfNeeded();
                     });
                 });
                 el.addEventListener('play', () => {
                     if (!live()) return;
+                    this.sourceSwitching = false;
                     if (!['file', 'stream'].includes(state.sourceType)) return;
                     state.isPlaying = true;
                     syncPlaybackControlState();
@@ -552,7 +555,10 @@
                 });
                 el.addEventListener('pause', () => {
                     if (!live()) return;
+                    // A pause task from the previous src can run after the new src has started.
+                    if (this.sourceSwitching) { record('pause_ignored_source_switch'); return; }
                     if (!['file', 'stream'].includes(state.sourceType)) return;
+                    if (!el.paused) { record('stale_pause_ignored'); return; }
                     // Preserve the user's play intent if WebView transiently pauses while seeking.
                     // Explicit UI pause sets state.isPlaying=false before this event and cancels recovery.
                     if (resumeAfterSeek && state.isPlaying) {
@@ -562,13 +568,16 @@
                         return;
                     }
                     resumeAfterSeek = false;
+                    el.__hxSeekResumeWanted = false;
                     state.isPlaying = false;
                     syncPlaybackControlState();
                     updateHeaderVisualIndicators();
                 });
                 el.addEventListener('playing', () => {
                     if (!live() || !['file', 'stream'].includes(state.sourceType)) return;
+                    this.sourceSwitching = false;
                     resumeAfterSeek = false;
+                    el.__hxSeekResumeWanted = false;
                     state.isPlaying = true;
                     syncPlaybackControlState();
                     updateHeaderVisualIndicators();
@@ -584,6 +593,8 @@
                 });
                 el.addEventListener('error', () => {
                     if (!live()) return;
+                    this.sourceSwitching = false;
+                    el.__hxSeekResumeWanted = false;
                     if (!['file', 'stream'].includes(state.sourceType)) return;
                     state.isPlaying = false;
                     syncPlaybackControlState();
