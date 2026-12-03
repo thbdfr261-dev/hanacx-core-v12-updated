@@ -180,6 +180,7 @@ assert.ok(mainActivity.includes("setProperty('--hx-status-bar-inset-top'"), 'Web
 assert.ok(safeAreaCss.includes('var(--hx-status-bar-inset-top, 0px)'), 'header safe area must use Android inset');
 assert.ok(nativeUi.includes('Math.round(cfg.vol * 100)') && nativeUi.includes('PCM float32'), 'Native controls must explain volume percentage and Dither applicability');
 assert.ok(playbackEngine.includes('lossless && srcBits > 0 && !depthTruncated'), 'Bit-perfect must be restricted to a known lossless source that the decoder did not truncate');
+assert.ok(playbackEngine.includes('sinkBits >= srcBits') && playbackEngine.includes('$srcBits'), 'Bit-perfect output must preserve source bit depth and not reuse a mismatched-depth stream');
 assert.ok(playbackEngine.includes('val bitPerfectRouteOk = bp && info[8] == 1') && playbackEngine.includes('bitperfect_route_fallback') && playbackEngine.includes('NativeEngine.nClose()'), 'A format/rate mismatch after Oboe opens must re-open the normal DSP/limiter path');
 assert.ok(playbackEngine.includes('openKey = "$rate/$channels/$bp"'), 'Native stream reuse key must follow the effective route rather than the requested preference');
 assert.ok(!/\+\s*\+\s*'/.test(nativeUi), 'Native volume panel must not contain invalid unary-plus concatenation');
