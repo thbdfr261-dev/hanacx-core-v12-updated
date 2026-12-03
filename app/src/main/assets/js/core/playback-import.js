@@ -437,7 +437,7 @@
         let progressScrub = null;
 
         function tickPlaybackProgress() {
-            if (progressScrub || !state.isPlaying) return;
+            if (progressScrub) return;
             const curEl = document.getElementById('mini-time-cur');
             const durEl = document.getElementById('mini-time-dur');
             const fillEl = document.getElementById('mini-progress-fill');
@@ -455,8 +455,8 @@
                     fillEl.style.width = '0%';
                 }
             } else if (state.sourceType === 'synth') {
-                state.virtualTime += 0.25;
-                if (state.virtualTime >= state.virtualDuration) {
+                if (state.isPlaying) state.virtualTime += 0.25;
+                if (state.isPlaying && state.virtualTime >= state.virtualDuration) {
                     nextTrack();
                     return;
                 }
@@ -464,6 +464,7 @@
                 durEl.textContent = fmtTime(state.virtualDuration);
                 fillEl.style.width = `${Math.min(100, (state.virtualTime / state.virtualDuration) * 100)}%`;
             } else {
+                if (!state.isPlaying) return;
                 curEl.textContent = 'LIVE';
                 durEl.textContent = state.sourceType.toUpperCase();
                 fillEl.style.width = '100%';
