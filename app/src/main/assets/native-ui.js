@@ -212,10 +212,8 @@
       return;
     }
 
-    var rem = S.durMs > 0 ? S.durMs - curMs() : 1e9;
-    var lead = xfMs ? xfMs + 6000 : 10000;
-    if (rem > lead || rem < 300) return;
-
+    // Resolve and validate the current next item even when the playhead is far from
+    // the end. A backward seek or queue reorder must not leave an obsolete decoder preload armed.
     var nt = currentNextTrack();
     if (!nt || !nt.isFile || !nt.fileUrl || !(nt._nativeFileId || nt.fileName) || !canPlayTrack(nt)) {
       invalidateGaplessQueue(true);
@@ -225,6 +223,10 @@
     // Playlist/Next/Previous may change while the previous queue item is loaded or its tags are read.
     if (S.preloadedUrl && S.preloadedUrl !== nt.fileUrl) invalidateGaplessQueue(true);
     if (S.rgPending && S.rgPending !== nt.fileUrl) invalidateGaplessQueue(false);
+
+    var rem = S.durMs > 0 ? S.durMs - curMs() : 1e9;
+    var lead = xfMs ? xfMs + 6000 : 10000;
+    if (rem > lead || rem < 300) return;
     if (S.preloadedUrl === nt.fileUrl || S.rgPending === nt.fileUrl) return;
 
     var requestGeneration = ++S.rgGeneration;
