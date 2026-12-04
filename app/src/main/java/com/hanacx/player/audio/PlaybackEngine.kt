@@ -59,7 +59,7 @@ object PlaybackEngine {
     private var lastError = ""
     private var dacName = ""
     private var bitPerfectActive = false
-    private var bitPerfectFallbackReason = ""
+    @Volatile private var bitPerfectFallbackReason = ""
     private var bpIntBits = 0
     private var routedDac: android.media.AudioDeviceInfo? = null
     private var openKey = ""          // "rate/ch/bp" of the stream that is currently open

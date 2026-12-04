@@ -106,6 +106,13 @@ assert.equal(nativeUnderruns.checks.find(x => x.id === 'playback.native_route').
 assert.equal(report.checks.find(x => x.id === 'dsp.execution_path').status, 'WARNING',
   'demo backend must never be represented as real song-PCM DSP processing');
 assert.equal(report.checks.find(x => x.id === 'dsp.execution_path').evidence.pcmProcessingVerified, false);
+const emptyNativeMeters = fixture({ nativeMode: 'NATIVE', meters: Array(10).fill(-200) })
+  .context.window.hxRunFullSystemAudit();
+assert.equal(emptyNativeMeters.checks.find(x => x.id === 'dsp.native_meters').status, 'NOT_TESTED',
+  'a correctly sized array of -200 sentinels must not be reported as live native DSP meter data');
+const liveNativeMeters = fixture({ nativeMode: 'NATIVE', meters: [-18, -20, 0, 0, 0, -14, -13, -12] })
+  .context.window.hxRunFullSystemAudit();
+assert.equal(liveNativeMeters.checks.find(x => x.id === 'dsp.native_meters').status, 'PASS');
 const wasmAudit = fixture({ backendMode: 'wasm' }).context.window.hxRunFullSystemAudit();
 assert.equal(wasmAudit.checks.find(x => x.id === 'dsp.execution_path').status, 'WARNING',
   'synthetic WASM worker heartbeat must not be represented as processed song PCM');

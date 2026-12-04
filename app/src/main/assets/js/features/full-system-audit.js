@@ -196,10 +196,16 @@
         pcmProcessingVerified: false, audibleEffectVerified: false });
     if (mode === 'NATIVE' && native && typeof native.dspMeters === 'function') {
       var meters = safe(function () { return native.dspMeters(); }, null);
-      add('dsp.native_meters', 'DSP & Sound Lab', 'Native DSP meters',
-        Array.isArray(meters) && meters.length >= 8 ? 'PASS' : 'WARNING',
-        Array.isArray(meters) ? 'Meter values=' + meters.length + '.' : 'Native meter snapshot unavailable.',
-        { count: Array.isArray(meters) ? meters.length : 0 });
+      var meterCount = Array.isArray(meters) ? meters.length : 0;
+      var activeMeterCount = Array.isArray(meters) ? meters.filter(function (v) {
+        return typeof v === 'number' && Number.isFinite(v) && v > -199;
+      }).length : 0;
+      var meterStatus = meterCount < 8 ? 'WARNING' : (activeMeterCount > 0 ? 'PASS' : 'NOT_TESTED');
+      add('dsp.native_meters', 'DSP & Sound Lab', 'Native DSP meters', meterStatus,
+        meterCount < 8 ? 'Native meter snapshot is incomplete; values=' + meterCount + '.' :
+          (activeMeterCount > 0 ? 'Native meter telemetry is populated; values=' + meterCount + ', active=' + activeMeterCount + '.' :
+            'Meter array exists but contains only the -200 unavailable/not-yet-populated sentinel; this is not proof of live DSP processing.'),
+        { count: meterCount, activeValues: activeMeterCount, unavailableSentinel: -200 });
     } else add('dsp.native_meters', 'DSP & Sound Lab', 'Native DSP meters', 'NOT_TESTED',
       'Native DSP meters are sampled only while Native playback is already active.');
 
