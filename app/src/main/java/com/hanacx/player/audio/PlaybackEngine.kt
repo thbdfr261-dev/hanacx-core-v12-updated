@@ -59,6 +59,7 @@ object PlaybackEngine {
     private var lastError = ""
     private var dacName = ""
     private var bitPerfectActive = false
+    private var bitPerfectFallbackReason = ""
     private var bpIntBits = 0
     private var routedDac: android.media.AudioDeviceInfo? = null
     private var openKey = ""          // "rate/ch/bp" of the stream that is currently open
@@ -135,7 +136,7 @@ object PlaybackEngine {
         recordAudit("native_mode_entered"); playing = true; endedSent = false; lastError = ""; durationMs = 0
         currentUri = uri; gaplessCount = 0; nextTitle = ""; nextArtist = ""; lostSeen = false
         srcBits = 0; decodeBits = 0; lossless = false; depthTruncated = false
-        bitPerfectActive = false; bpIntBits = 0
+        bitPerfectActive = false; bitPerfectFallbackReason = ""; bpIntBits = 0
         wantBitPerfect = bitPerfect
         title = t?.takeIf { it.isNotBlank() } ?: "HANAC-X"; artist = a ?: ""
         val p = NativeTrackPlayer(app, uri, startMs, object : NativeTrackPlayer.Host {
@@ -166,6 +167,15 @@ object PlaybackEngine {
     private fun openOutput(rate: Int, channels: Int): Boolean {
         // Bit-perfect is only meaningful when the decoder preserved a known lossless source depth.
         // In particular, do not reuse a previous bit-perfect stream for a lossy/unknown-depth track.
+        bitPerfectFallbackReason = when {
+            !wantBitPerfect -> ""
+            !lossless -> "source is not verified lossless"
+            srcBits <= 0 -> "source bit depth is unavailable"
+            depthTruncated -> "decoder output bit depth is lower than source"
+            channels > 2 -> "multichannel source requires downmix"
+            Build.VERSION.SDK_INT < 34 -> "Android 14+ mixer attributes are required"
+            else -> ""
+        }
         val requestBitPerfect = wantBitPerfect && lossless && srcBits > 0 && !depthTruncated &&
             channels <= 2 && Build.VERSION.SDK_INT >= 34
         val requestedKey = "$rate/$channels/$requestBitPerfect/$srcBits"
@@ -192,20 +202,30 @@ object PlaybackEngine {
         var bp = false
         if (requestBitPerfect) {
             val router = BitPerfectRouter(app)
-            router.findUsbDac()?.let { d ->
-                dacName = d.productName.toString()
-                val attrs = router.pickBitPerfect(d, rate, channels)
-                if (attrs != null && router.applyBitPerfect(d, attrs)) {
-                    routedDac = d
-                    deviceId = d.id
-                    bp = true
-                    intBits = router.intBitsFor(attrs.format.encoding)
+            val dac = router.findUsbDac()
+            if (dac == null) {
+                bitPerfectFallbackReason = "no USB DAC output device was detected"
+            } else {
+                dacName = dac.productName.toString()
+                val attrs = router.pickBitPerfect(dac, rate, channels)
+                when {
+                    attrs == null -> bitPerfectFallbackReason =
+                        "DAC exposes no compatible bit-perfect mixer format for " + rate + " Hz/" + channels + " ch"
+                    !router.applyBitPerfect(dac, attrs) -> bitPerfectFallbackReason =
+                        "Android rejected the preferred bit-perfect mixer attributes"
+                    else -> {
+                        routedDac = dac
+                        deviceId = dac.id
+                        bp = true
+                        intBits = router.intBitsFor(attrs.format.encoding)
+                    }
                 }
             }
         }
 
         var ok = NativeEngine.nOpen(rate, channels, deviceId, intBits, false, bp)
         if (!ok && bp) {
+            bitPerfectFallbackReason = "Oboe could not open the requested bit-perfect stream"
             NativeEngine.nClose()
             releaseRouting()
             bp = false
@@ -224,7 +244,9 @@ object PlaybackEngine {
         val bitPerfectRouteOk = bp && info[8] == 1 && info[2] == 0 &&
             info[3] == intBits && info[0] == rate && sinkBits >= srcBits
         if (bp && !bitPerfectRouteOk) {
-            recordAudit("bitperfect_route_fallback", "requested=${intBits}-bit/${rate}Hz source=${srcBits}-bit actual=${info[3]}-bit/${info[0]}Hz resampled=${info[2]}")
+            bitPerfectFallbackReason = "actual Oboe route did not match requested " + intBits + "-bit/" + rate +
+                " Hz; actual=" + info[3] + "-bit/" + info[0] + " Hz resampled=" + info[2]
+            recordAudit("bitperfect_route_fallback", bitPerfectFallbackReason)
             NativeEngine.nClose()
             releaseRouting()
             bp = false
@@ -236,6 +258,7 @@ object PlaybackEngine {
         }
 
         bitPerfectActive = bp && bitPerfectRouteOk && !depthTruncated
+        if (bitPerfectActive) bitPerfectFallbackReason = ""
         bpIntBits = if (bitPerfectActive) info[3] else 0
         // Cache the effective route, not the user's requested preference. If BP fell back,
         // a later eligible file will get another chance to negotiate the DAC format.
@@ -392,7 +415,9 @@ object PlaybackEngine {
             o.put("positionMs", positionMs()).put("durationMs", durationMs).put("ended", endedSent)
                 .put("rate", i[0]).put("exclusive", i[1] == 1).put("resampled", i[2] == 1)
                 .put("intBits", i[3]).put("underruns", i[4]).put("limiter", i[5] == 1)
-                .put("bitPerfect", bitPerfectActive).put("bitPerfectRequested", wantBitPerfect).put("dac", dacName).put("error", lastError)
+                .put("bitPerfect", bitPerfectActive).put("bitPerfectRequested", wantBitPerfect)
+                .put("bitPerfectFallbackReason", bitPerfectFallbackReason)
+                .put("dac", dacName).put("error", lastError)
                 .put("deviceLost", lostSeen).put("srcBits", srcBits).put("decodeBits", decodeBits).put("lossless", lossless)
                 .put("depthTruncated", depthTruncated).put("srcChannels", srcChannels).put("srcRate", player?.rate ?: 0).put("gaplessCount", gaplessCount).put("crossfadeMs", xfadeMs)
         }

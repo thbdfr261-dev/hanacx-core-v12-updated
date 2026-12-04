@@ -144,11 +144,13 @@
       add('playback.native_route', 'Playback & Routing', 'Native output route integrity',
         !routeKnown ? 'NOT_TESTED' : (routeWarnings.length ? 'WARNING' : 'PASS'),
         !routeKnown ? 'Native route telemetry is unavailable.' :
-          (routeWarnings.length ? routeWarnings.join(' ') :
+          (routeWarnings.length ? routeWarnings.join(' ') +
+            (ns.bitPerfectFallbackReason ? ' Reason: ' + String(ns.bitPerfectFallbackReason).slice(0, 240) : '') :
             'Native route telemetry is clean; sampleRate=' + Number(ns.rate || 0) + ' Hz, underruns=' + underruns + '.'),
         { dac: String(ns.dac || ''), sampleRate: Number(ns.rate || 0),
           resampled: ns.resampled === true, exclusive: ns.exclusive === true,
           bitPerfect: ns.bitPerfect === true, bitPerfectRequested: ns.bitPerfectRequested === true,
+          bitPerfectFallbackReason: String(ns.bitPerfectFallbackReason || ''),
           srcBits: Number(ns.srcBits || 0), decodeBits: Number(ns.decodeBits || 0),
           depthTruncated: ns.depthTruncated === true, underruns: underruns,
           deviceLost: ns.deviceLost === true,

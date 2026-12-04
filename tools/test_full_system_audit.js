@@ -18,7 +18,8 @@ function fixture(options) {
     available: true, version: 9,
     status: function () { return { mode: options.nativeMode || 'WEB', playing: true, error: '',
       rate: 48000, underruns: options.underruns || 0, bitPerfect: options.bitPerfect === true,
-      bitPerfectRequested: options.bitPerfectRequested === true, resampled: false,
+      bitPerfectRequested: options.bitPerfectRequested === true,
+      bitPerfectFallbackReason: options.bitPerfectFallbackReason || '', resampled: false,
       exclusive: false, dac: 'test DAC', srcBits: 24, decodeBits: 24, depthTruncated: false,
       deviceLost: options.deviceLost === true }; },
     auditReport: function () { return { events: [] }; },
@@ -92,6 +93,12 @@ const requestedBitPerfectFallback = fixture({ nativeMode: 'NATIVE', bitPerfectRe
   .context.window.hxRunFullSystemAudit();
 assert.equal(requestedBitPerfectFallback.checks.find(x => x.id === 'playback.native_route').status, 'WARNING',
   'a requested but inactive bit-perfect route must be visible instead of silently passing');
+const diagnosedBitPerfectFallback = fixture({ nativeMode: 'NATIVE', bitPerfectRequested: true,
+  bitPerfect: false, bitPerfectFallbackReason: 'DAC exposes no compatible bit-perfect mixer format' })
+  .context.window.hxRunFullSystemAudit();
+assert.equal(diagnosedBitPerfectFallback.checks.find(x => x.id === 'playback.native_route')
+  .evidence.bitPerfectFallbackReason, 'DAC exposes no compatible bit-perfect mixer format',
+  'native audit must preserve the actual bit-perfect fallback reason when available');
 const cleanNativeRoute = fixture({ nativeMode: 'NATIVE' }).context.window.hxRunFullSystemAudit();
 assert.equal(cleanNativeRoute.checks.find(x => x.id === 'playback.native_route').status, 'PASS');
 const nativeUnderruns = fixture({ nativeMode: 'NATIVE', underruns: 3 }).context.window.hxRunFullSystemAudit();
