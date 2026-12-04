@@ -269,4 +269,4 @@ assert.ok(playbackEngine.includes('onExternalPause?.invoke()') &&
   'transport trace must distinguish user pause from focus-managed pause');
 assert.ok(!/\+\s*\+\s*'/.test(nativeUi), 'Native volume panel must not contain invalid unary-plus concatenation');
 
-console.log('PASS Full System Audit: seek coalescing, native track switching, persistent SAF metadata, Android insets and Native UI');
+console.log('PASS Full System Audit: focus recovery, seek coalescing, native lifecycle, SAF metadata, Android insets and Native UI');
