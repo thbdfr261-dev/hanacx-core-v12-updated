@@ -28,7 +28,7 @@ function fixture(options) {
     canPlayById: options.noStableId ? undefined : function () { return false; },
     setDsp: function () { return true; },
     library: function () { return []; }, folders: function () { return []; },
-    rescan: function () {}, pickFolder: function () {}, dspMeters: function () { return []; }
+    rescan: function () {}, pickFolder: function () {}, dspMeters: function () { return options.meters || []; }
   };
   const elements = { 'app-viewport': {} };
   const doc = {
