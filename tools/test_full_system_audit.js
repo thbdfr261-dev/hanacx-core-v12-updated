@@ -145,6 +145,7 @@ const mainActivity = readRepoFile('app/src/main/java/com/hanacx/player/MainActiv
 const coverWarmup = readRepoFile('app/src/main/assets/js/features/library-cover-warmup.js');
 const nativeTrackPlayer = readRepoFile('app/src/main/java/com/hanacx/player/audio/NativeTrackPlayer.kt');
 const playbackEngine = readRepoFile('app/src/main/java/com/hanacx/player/audio/PlaybackEngine.kt');
+const playbackService = readRepoFile('app/src/main/java/com/hanacx/player/PlaybackService.kt');
 const radioDirectory = readRepoFile('app/src/main/assets/js/features/radio-directory.js');
 const radioRecovery = readRepoFile('app/src/main/assets/js/features/radio-stream-recovery.js');
 const webAudio = readRepoFile('app/src/main/assets/js/core/hxaudio-engine.js');
@@ -227,6 +228,9 @@ assert.ok(playbackEngine.includes('val reusableBitPerfectValid') && playbackEngi
 assert.ok(playbackEngine.includes('openKey = "$rate/$channels/$bp/$srcBits"'), 'Native stream reuse key must follow the effective route and source bit depth');
 assert.ok(nativeUi.includes('if (cfg.bp || (S.st && S.st.bitPerfect)) {') && nativeUi.includes('invalidateGaplessQueue(true);') && nativeUi.includes('function startNative(') && nativeUi.includes('bitPerfect: cfg.bp'), 'Bit-perfect preference must disable queued gapless audio and pass the preference when each source is opened');
 assert.ok(nativeUi.includes('// Bit-perfect may have been enabled since the lookup started.') && nativeUi.includes('if (cfg.bp || (S.st && S.st.bitPerfect)) {') && nativeUi.includes('invalidateGaplessQueue(true);') && nativeUi.includes('safe(function () { H.clearNext(); });'), 'late ReplayGain callbacks must invalidate native preload rather than enqueue audio after bit-perfect becomes active');
+assert.ok(nativeUi.includes('if (S.active && S.url === String(v) && !S.ended)'), 'same active Native src assignment must not restart the decoder');
+assert.ok(playbackEngine.includes('native_play_deduplicated') && playbackEngine.includes('player?.isAlive == true'), 'Kotlin must deduplicate a duplicate request for the same live Native URI');
+assert.ok(playbackService.includes('media_session_command') && playbackService.includes('audio_focus_pause_requested'), 'pause trace must identify MediaSession and Audio Focus origins');
 assert.ok(!/\+\s*\+\s*'/.test(nativeUi), 'Native volume panel must not contain invalid unary-plus concatenation');
 
 console.log('PASS Full System Audit: seek coalescing, native track switching, persistent SAF metadata, Android insets and Native UI');
