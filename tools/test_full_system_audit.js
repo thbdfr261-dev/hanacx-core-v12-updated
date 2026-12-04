@@ -283,6 +283,10 @@ assert.ok(playbackService.includes('media_session_command') && playbackService.i
 assert.ok(playbackService.includes('e.playing || resumeOnGain') &&
   playbackService.includes('Keep the focus request while transiently paused'),
   'transient audio-focus loss must retain the request until AUDIOFOCUS_GAIN');
+assert.ok(playbackEngine.includes('bitPerfectFallbackReason') &&
+  playbackEngine.includes('DAC exposes no compatible bit-perfect mixer format') &&
+  playbackEngine.includes('Android rejected the preferred bit-perfect mixer attributes'),
+  'Native route fallback must report why a requested bit-perfect path was not activated');
 assert.ok(playbackService.includes('@Volatile private var resumeOnGain = false') &&
   playbackService.includes('audio_becoming_noisy') && playbackService.includes('resumeOnGain = false'),
   'resume intent must be visible across bridge/main threads and cancelled on noisy output removal');
@@ -294,4 +298,4 @@ assert.ok(playbackEngine.includes('onExternalPause?.invoke()') &&
   'transport trace must distinguish user pause from focus-managed pause');
 assert.ok(!/\+\s*\+\s*'/.test(nativeUi), 'Native volume panel must not contain invalid unary-plus concatenation');
 
-console.log('PASS Full System Audit: focus recovery, seek coalescing, native lifecycle, SAF metadata, Android insets and Native UI');
+console.log('PASS Full System Audit: focus recovery, route fallback, seek coalescing, native lifecycle, SAF metadata and UI');
