@@ -36,7 +36,7 @@ class PlaybackService : Service() {
     private lateinit var am: AudioManager
     private var wake: PowerManager.WakeLock? = null
     private var focus: AudioFocusRequest? = null
-    private var resumeOnGain = false
+    @Volatile private var resumeOnGain = false
     private var foregroundStarted = false
 
     private val listener: () -> Unit = { refresh() }
@@ -44,6 +44,7 @@ class PlaybackService : Service() {
     private val noisy = object : BroadcastReceiver() {            // headphones / DAC unplugged
         override fun onReceive(c: Context?, i: Intent?) {
             PlaybackEngine.recordAudit("audio_becoming_noisy", "mode=" + PlaybackEngine.mode)
+            resumeOnGain = false
             if (PlaybackEngine.playing) PlaybackEngine.command("pause", "audio_becoming_noisy")
         }
     }

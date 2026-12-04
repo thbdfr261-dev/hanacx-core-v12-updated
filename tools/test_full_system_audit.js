@@ -258,6 +258,9 @@ assert.ok(playbackService.includes('media_session_command') && playbackService.i
 assert.ok(playbackService.includes('e.playing || resumeOnGain') &&
   playbackService.includes('Keep the focus request while transiently paused'),
   'transient audio-focus loss must retain the request until AUDIOFOCUS_GAIN');
+assert.ok(playbackService.includes('@Volatile private var resumeOnGain = false') &&
+  playbackService.includes('resumeOnGain = false\\n            if (PlaybackEngine.playing)'),
+  'resume intent must be visible across bridge/main threads and cancelled on noisy output removal');
 assert.ok(playbackService.includes('PlaybackEngine.onExternalPause = { resumeOnGain = false }') &&
   playbackService.includes('PlaybackEngine.command("pause", "audio_focus")'),
   'explicit external pause must cancel auto-resume while system focus pause preserves it');
