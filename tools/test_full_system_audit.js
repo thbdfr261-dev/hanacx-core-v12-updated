@@ -16,7 +16,11 @@ function fixture(options) {
   };
   const native = {
     available: true, version: 9,
-    status: function () { return { mode: options.nativeMode || 'WEB', playing: true, error: '' }; },
+    status: function () { return { mode: options.nativeMode || 'WEB', playing: true, error: '',
+      rate: 48000, underruns: options.underruns || 0, bitPerfect: options.bitPerfect === true,
+      bitPerfectRequested: options.bitPerfectRequested === true, resampled: false,
+      exclusive: false, dac: 'test DAC', srcBits: 24, decodeBits: 24, depthTruncated: false,
+      deviceLost: options.deviceLost === true }; },
     auditReport: function () { return { events: [] }; },
     systemSnapshot: function () { return system; },
     playById: options.noStableId ? undefined : function () { return false; },
@@ -82,6 +86,16 @@ assert.equal(report.schemaVersion, 2);
 assert.ok(report.checks.length >= 30, 'must inspect many individual checks');
 assert.equal(report.coverage.length, 10);
 assert.equal(report.checks.find(x => x.id === 'playback.web_media').status, 'PASS');
+assert.equal(report.checks.find(x => x.id === 'playback.native_route').status, 'NOT_TESTED',
+  'inactive Native output must not be reported as a tested route');
+const requestedBitPerfectFallback = fixture({ nativeMode: 'NATIVE', bitPerfectRequested: true, bitPerfect: false })
+  .context.window.hxRunFullSystemAudit();
+assert.equal(requestedBitPerfectFallback.checks.find(x => x.id === 'playback.native_route').status, 'WARNING',
+  'a requested but inactive bit-perfect route must be visible instead of silently passing');
+const cleanNativeRoute = fixture({ nativeMode: 'NATIVE' }).context.window.hxRunFullSystemAudit();
+assert.equal(cleanNativeRoute.checks.find(x => x.id === 'playback.native_route').status, 'PASS');
+const nativeUnderruns = fixture({ nativeMode: 'NATIVE', underruns: 3 }).context.window.hxRunFullSystemAudit();
+assert.equal(nativeUnderruns.checks.find(x => x.id === 'playback.native_route').status, 'WARNING');
 assert.equal(report.checks.find(x => x.id === 'dsp.execution_path').status, 'WARNING',
   'demo backend must never be represented as real song-PCM DSP processing');
 assert.equal(report.checks.find(x => x.id === 'dsp.execution_path').evidence.pcmProcessingVerified, false);

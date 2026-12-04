@@ -125,6 +125,36 @@
         { mode: mode, playing: !!ns.playing });
     } else add('playback.native_state', 'Playback & Routing', 'Native playback state', 'NOT_TESTED',
       'Native decoder/output is inactive; audit does not start a test track.');
+    if (ns && mode === 'NATIVE') {
+      var routeWarnings = [];
+      var underruns = Number(ns.underruns || 0);
+      if (ns.deviceLost === true) routeWarnings.push('Output device was lost.');
+      if (underruns > 0) routeWarnings.push('Native output reports ' + underruns + ' underruns.');
+      if (ns.bitPerfectRequested === true && ns.bitPerfect !== true)
+        routeWarnings.push('Bit-perfect was requested but the active route is not bit-perfect.');
+      var traceEvents = nativeTrace && Array.isArray(nativeTrace.events) ? nativeTrace.events : [];
+      var routeFallback = null;
+      for (var ri = traceEvents.length - 1; ri >= 0; ri--) {
+        if (traceEvents[ri] && traceEvents[ri].event === 'bitperfect_route_fallback') {
+          routeFallback = traceEvents[ri]; break;
+        }
+      }
+      var routeKnown = ['rate', 'underruns', 'bitPerfect', 'bitPerfectRequested', 'deviceLost']
+        .some(function (key) { return Object.prototype.hasOwnProperty.call(ns, key); });
+      add('playback.native_route', 'Playback & Routing', 'Native output route integrity',
+        !routeKnown ? 'NOT_TESTED' : (routeWarnings.length ? 'WARNING' : 'PASS'),
+        !routeKnown ? 'Native route telemetry is unavailable.' :
+          (routeWarnings.length ? routeWarnings.join(' ') :
+            'Native route telemetry is clean; sampleRate=' + Number(ns.rate || 0) + ' Hz, underruns=' + underruns + '.'),
+        { dac: String(ns.dac || ''), sampleRate: Number(ns.rate || 0),
+          resampled: ns.resampled === true, exclusive: ns.exclusive === true,
+          bitPerfect: ns.bitPerfect === true, bitPerfectRequested: ns.bitPerfectRequested === true,
+          srcBits: Number(ns.srcBits || 0), decodeBits: Number(ns.decodeBits || 0),
+          depthTruncated: ns.depthTruncated === true, underruns: underruns,
+          deviceLost: ns.deviceLost === true,
+          fallbackDetail: routeFallback ? String(routeFallback.detail || '').slice(0, 320) : '' });
+    } else add('playback.native_route', 'Playback & Routing', 'Native output route integrity', 'NOT_TESTED',
+      'Native decoder/output is inactive; route integrity is not sampled.');
     add('playback.audible_output', 'Playback & Routing', 'Physical audible output', 'NOT_TESTED',
       'Software state cannot prove sound reaches speaker, DAC, wired output, or Bluetooth.');
 
