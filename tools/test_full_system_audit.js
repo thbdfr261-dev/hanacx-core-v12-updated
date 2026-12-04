@@ -240,7 +240,9 @@ assert.ok(nativeUi.includes('if (cfg.bp || (S.st && S.st.bitPerfect)) {') && nat
 assert.ok(nativeUi.includes('// Bit-perfect may have been enabled since the lookup started.') && nativeUi.includes('if (cfg.bp || (S.st && S.st.bitPerfect)) {') && nativeUi.includes('invalidateGaplessQueue(true);') && nativeUi.includes('safe(function () { H.clearNext(); });'), 'late ReplayGain callbacks must invalidate native preload rather than enqueue audio after bit-perfect becomes active');
 assert.ok(nativeUi.includes('if (S.active && S.url === String(v) && !S.ended)'), 'same active Native src assignment must not restart the decoder');
 assert.ok(playbackEngine.includes('native_play_deduplicated') && playbackEngine.includes('player?.isAlive == true'), 'Kotlin must deduplicate a duplicate request for the same live Native URI');
-assert.ok(playbackService.includes('media_session_command') && playbackService.includes('audio_focus_pause_requested'), 'pause trace must identify MediaSession and Audio Focus origins');
+assert.ok(playbackService.includes('media_session_command') && playbackService.includes('audio_focus_pause_requested') &&
+  playbackService.includes('service_command') && playbackService.includes('source=notification_intent'),
+  'pause trace must identify MediaSession, Audio Focus, and notification intent origins');
 assert.ok(!/\+\s*\+\s*'/.test(nativeUi), 'Native volume panel must not contain invalid unary-plus concatenation');
 
 console.log('PASS Full System Audit: seek coalescing, native track switching, persistent SAF metadata, Android insets and Native UI');

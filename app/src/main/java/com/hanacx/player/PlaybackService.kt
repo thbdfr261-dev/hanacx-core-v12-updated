@@ -111,7 +111,10 @@ class PlaybackService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // Must run within 5 s of startForegroundService().
         goForeground()
-        intent?.takeIf { it.action == ACTION_CMD }?.getStringExtra(EXTRA_CMD)?.let { PlaybackEngine.command(it) }
+        intent?.takeIf { it.action == ACTION_CMD }?.getStringExtra(EXTRA_CMD)?.let {
+            PlaybackEngine.recordAudit("service_command", "command=" + it + " source=notification_intent")
+            PlaybackEngine.command(it)
+        }
         refresh()
         return START_NOT_STICKY
     }
