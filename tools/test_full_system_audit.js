@@ -195,6 +195,16 @@ assert.ok(nativeTrackPlayer.includes('host.onSeekApplied(s)'), 'native decoder m
 assert.ok(playbackEngine.includes('native_seek_requested'), 'native seek requests must be traced');
 assert.ok(playbackEngine.includes('native_decoder_stop_wait') && playbackEngine.includes('old.join(1500)'), 'Native decoder shutdown must report its wait without risking concurrent JNI producers');
 assert.ok(playbackEngine.includes('native_seek_applied'), 'native seek completion must be traced');
+assert.ok(playbackEngine.includes('if (!stopPlayerLocked())') &&
+  playbackEngine.includes('if (old.isAlive)') &&
+  playbackEngine.includes('decoder shutdown timeout'),
+  'Native engine must not close/reopen while its decoder producer is still alive');
+assert.ok(playbackEngine.includes('if (!stopPlayerLocked())') &&
+  playbackEngine.includes('NativeEngine.nClose(); openKey = ""; releaseRouting();'),
+  'Native stop must preserve the engine when decoder join times out');
+assert.ok(nativeTrackPlayer.includes('codec.flush()') && nativeTrackPlayer.includes('NativeEngine.nFlush()') &&
+  nativeTrackPlayer.includes('while (off < frames && !stopReq && seekToMs < 0'),
+  'seek flush and PCM writes remain serialized on the decoder producer thread');
 assert.match(playbackEngine, /postDelayed\(nativeSeekCommit, 150L\)/, 'Native seek requests must be coalesced');
 assert.ok(playbackImport.includes('if (!hxAudio.nativeActive) hxAudio.stopGenerators();'), 'track switch must not pause active Native facade');
 assert.ok(playbackImport.includes('function startScrubProgress(e)') && playbackImport.includes('function moveScrubProgress(e)') && playbackImport.includes('function endScrubProgress(e)'), 'mini player must support pointer drag seek');
