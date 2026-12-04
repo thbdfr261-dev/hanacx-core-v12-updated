@@ -199,9 +199,15 @@ assert.ok(playbackEngine.includes('if (!stopPlayerLocked())') &&
   playbackEngine.includes('if (old.isAlive)') &&
   playbackEngine.includes('decoder shutdown timeout'),
   'Native engine must not close/reopen while its decoder producer is still alive');
-assert.ok(playbackEngine.includes('if (!stopPlayerLocked())') &&
-  playbackEngine.includes('NativeEngine.nClose(); openKey = ""; releaseRouting();'),
-  'Native stop must preserve the engine when decoder join times out');
+const stopNativeBody = playbackEngine.match(/@Synchronized\\s+fun stopNative\\(\\)\\s*\\{([\\s\\S]*?)\\n    \\}/);
+assert.ok(stopNativeBody && stopNativeBody[1].includes('if (!stopPlayerLocked())') &&
+  stopNativeBody[1].indexOf('return') < stopNativeBody[1].indexOf('NativeEngine.nClose()'),
+  'Native stop must return before closing the engine when decoder join times out');
+const stopPlayerBody = playbackEngine.match(/private fun stopPlayerLocked\\(\\): Boolean \\{([\\s\\S]*?)\\n    \\}/);
+assert.ok(stopPlayerBody && stopPlayerBody[1].includes('if (old.isAlive)') &&
+  stopPlayerBody[1].includes('lastError = "decoder shutdown timeout"') &&
+  stopPlayerBody[1].indexOf('return false') < stopPlayerBody[1].indexOf('player === old'),
+  'Decoder timeout must retain the live producer reference and refuse engine teardown');
 assert.ok(nativeTrackPlayer.includes('codec.flush()') && nativeTrackPlayer.includes('NativeEngine.nFlush()') &&
   nativeTrackPlayer.includes('while (off < frames && !stopReq && seekToMs < 0'),
   'seek flush and PCM writes remain serialized on the decoder producer thread');
