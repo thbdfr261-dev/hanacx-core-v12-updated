@@ -112,6 +112,13 @@ object PlaybackEngine {
 
     // ---- NATIVE path ----------------------------------------------------------------------------------------------
     @Synchronized fun playNative(uri: Uri, startMs: Long, t: String?, a: String?, bitPerfect: Boolean) {
+        // Guard the bridge boundary too: duplicate play requests for the same live source must not
+        // halt/join/recreate its decoder or renegotiate Oboe. A paused/lost/ended source is not deduplicated.
+        if (startMs == 0L && mode == Mode.NATIVE && currentUri == uri &&
+            player?.isAlive == true && playing && !lostSeen) {
+            recordAudit("native_play_deduplicated", "title=" + (t ?: "") + " uri=" + uri)
+            return
+        }
         cancelPendingNativeSeekLocked()
         recordAudit("native_play_requested", "title=" + (t ?: ""))
         if (!stopPlayerLocked()) {

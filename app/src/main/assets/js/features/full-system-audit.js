@@ -57,7 +57,12 @@
     });
     add('ui.button_names', 'Application & UI', 'Accessible button names', buttons.length ? (unnamed.length ? 'WARNING' : 'PASS') : 'NOT_TESTED',
       !buttons.length ? 'No buttons were available to inspect.' : (unnamed.length ? unnamed.length + ' inspected buttons have no text, aria-label, or title.' : 'All inspected buttons have a detectable name.'),
-      { inspected: buttons.length, unnamed: unnamed.length });
+      { inspected: buttons.length, unnamed: unnamed.length,
+        unnamedButtons: unnamed.slice(0, 20).map(function (b) {
+          return { id: String(b.id || ''), title: String(safe(function () { return b.getAttribute('title') || ''; }, '')),
+            ariaLabel: String(safe(function () { return b.getAttribute('aria-label') || ''; }, '')),
+            className: String(b.className || '').slice(0, 100) };
+        }) });
     var lang = safe(function () { return document.documentElement.lang || ''; }, '');
     add('ui.document_language', 'Application & UI', 'Document language', ['th', 'en', 'ja'].indexOf(lang) >= 0 ? 'PASS' : 'WARNING',
       'Current lang=' + (lang || 'unset') + '; supported app languages: th, en, ja.', { lang: lang });
@@ -140,17 +145,22 @@
     add('dsp.backend', 'DSP & Sound Lab', 'Unified DSP backend adapter',
       adapter && typeof adapter.dispatch === 'function' ? 'PASS' : 'NOT_TESTED',
       adapter ? 'Backend adapter exists; mode=' + backendMode + '.' : 'Backend adapter unavailable.');
-    // A selected backend is not proof that it processes the song's PCM. The current
-    // standalone worker is a synthetic heartbeat/demo and applyDspState() is a no-op.
-    var nativeDspRoute = backendMode === 'native' && mode === 'NATIVE' && !!(ns && ns.playing);
+    // Web adapter mode and Native PCM processing are separate paths. A "demo" Web adapter
+    // must not label a concurrently active Native DSP route as demo; bridge presence is
+    // control-path evidence only, never proof that audible PCM was processed.
+    var nativeDspControlPath = mode === 'NATIVE' && !!(ns && ns.playing) &&
+      !!native && typeof native.setDsp === 'function';
     var syntheticBackend = backendMode === 'demo' || backendMode === 'wasm';
     add('dsp.execution_path', 'DSP & Sound Lab', 'DSP execution path evidence',
-      nativeDspRoute ? 'NOT_TESTED' : (syntheticBackend ? 'WARNING' : 'NOT_TESTED'),
-      nativeDspRoute ? 'Native backend and Native playback are selected; this confirms routing only, not audible DSP effect or processed PCM.' :
-        (backendMode === 'demo' ? 'Demo backend is selected; its worker heartbeat is synthetic and applyDspState() does not process song PCM.' :
-          (backendMode === 'wasm' ? 'WASM/worker mode is selected; current worker heartbeat is synthetic and does not prove song PCM processing.' :
-            'No verifiable DSP PCM-processing path is active; backend mode=' + backendMode + '.')),
+      nativeDspControlPath ? 'NOT_TESTED' : (syntheticBackend ? 'WARNING' : 'NOT_TESTED'),
+      nativeDspControlPath
+        ? 'Native playback and setDsp bridge are active; Native DSP control is reachable, but this audit cannot prove song PCM passed through DSP or that an audible effect occurred. Web adapter mode=' + backendMode + '.'
+        : (backendMode === 'demo' ? 'Web Demo backend is selected; its worker heartbeat is synthetic and does not process song PCM. Native DSP route is not currently evidenced.' :
+          (backendMode === 'wasm' ? 'Web WASM/worker mode is selected; its heartbeat does not prove song PCM processing. Native DSP route is not currently evidenced.' :
+            'No verifiable DSP PCM-processing path is active; Web backend mode=' + backendMode + '.')),
       { backendMode: backendMode, nativeMode: mode || 'unknown', nativePlaying: !!(ns && ns.playing),
+        nativeDspControlPathAvailable: nativeDspControlPath,
+        webBackendSynthetic: syntheticBackend,
         pcmProcessingVerified: false, audibleEffectVerified: false });
     if (mode === 'NATIVE' && native && typeof native.dspMeters === 'function') {
       var meters = safe(function () { return native.dspMeters(); }, null);

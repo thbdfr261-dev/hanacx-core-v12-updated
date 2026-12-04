@@ -16,11 +16,12 @@ function fixture(options) {
   };
   const native = {
     available: true, version: 9,
-    status: function () { return { mode: 'WEB', playing: true, error: '' }; },
+    status: function () { return { mode: options.nativeMode || 'WEB', playing: true, error: '' }; },
     auditReport: function () { return { events: [] }; },
     systemSnapshot: function () { return system; },
     playById: options.noStableId ? undefined : function () { return false; },
     canPlayById: options.noStableId ? undefined : function () { return false; },
+    setDsp: function () { return true; },
     library: function () { return []; }, folders: function () { return []; },
     rescan: function () {}, pickFolder: function () {}, dspMeters: function () { return []; }
   };
@@ -90,6 +91,14 @@ assert.equal(wasmAudit.checks.find(x => x.id === 'dsp.execution_path').status, '
 const nativeSelectedAudit = fixture({ backendMode: 'native' }).context.window.hxRunFullSystemAudit();
 assert.equal(nativeSelectedAudit.checks.find(x => x.id === 'dsp.execution_path').status, 'NOT_TESTED',
   'native backend selection without active native playback is not runtime proof');
+const nativePlayingWithDemoWebAdapter = fixture({ backendMode: 'demo', nativeMode: 'NATIVE' }).context.window.hxRunFullSystemAudit();
+const nativeDspEvidence = nativePlayingWithDemoWebAdapter.checks.find(x => x.id === 'dsp.execution_path');
+assert.equal(nativeDspEvidence.status, 'NOT_TESTED',
+  'active Native playback with a reachable Native DSP control bridge must not be mislabeled as Web Demo DSP');
+assert.equal(nativeDspEvidence.evidence.nativeDspControlPathAvailable, true);
+assert.equal(nativeDspEvidence.evidence.webBackendSynthetic, true);
+assert.equal(nativeDspEvidence.evidence.pcmProcessingVerified, false,
+  'bridge reachability must not be represented as proof of processed PCM');
 
 assert.equal(report.checks.find(x => x.id === 'android.snapshot').status, 'PASS');
 assert.equal(report.checks.find(x => x.id === 'android.webview_version').status, 'PASS');
@@ -100,6 +109,8 @@ assert.equal(noStableId.checks.find(x => x.id === 'android.bridge_version').stat
   'bridge v9 without stable-ID methods must not be reported as fully ready');
 assert.ok(report.checks.find(x => x.id === 'android.webview_version').detail.includes('149.0.7827.5'));
 assert.equal(report.checks.find(x => x.id === 'security.backup').status, 'PASS');
+assert.ok(Array.isArray(report.checks.find(x => x.id === 'ui.button_names').evidence.unnamedButtons),
+  'accessibility warning must identify the unnamed controls for follow-up');
 assert.ok(Array.isArray(report.appRuntime.mediaDiagnostics), 'audit must include bounded media seek diagnostics');
 assert.equal(report.checks.find(x => x.id === 'security.cleartext').status, 'WARNING');
 assert.equal(report.checks.find(x => x.id === 'build.provenance').status, 'NOT_TESTED');

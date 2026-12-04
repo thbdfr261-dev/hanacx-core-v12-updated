@@ -50,8 +50,16 @@ class PlaybackService : Service() {
         // The page owns focus for WEB playback. Ignore stale callbacks so they cannot pause WebView audio.
         if (PlaybackEngine.mode == PlaybackEngine.Mode.NATIVE) {
             when (change) {
-                AudioManager.AUDIOFOCUS_LOSS -> { resumeOnGain = false; PlaybackEngine.command("pause"); abandonFocus() }
-                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> { resumeOnGain = PlaybackEngine.playing; PlaybackEngine.command("pause") }
+                AudioManager.AUDIOFOCUS_LOSS -> {
+                    resumeOnGain = false
+                    PlaybackEngine.recordAudit("audio_focus_pause_requested", "change=LOSS source=audio_focus")
+                    PlaybackEngine.command("pause"); abandonFocus()
+                }
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                    resumeOnGain = PlaybackEngine.playing
+                    PlaybackEngine.recordAudit("audio_focus_pause_requested", "change=LOSS_TRANSIENT source=audio_focus resumeOnGain=" + resumeOnGain)
+                    PlaybackEngine.command("pause")
+                }
                 AudioManager.AUDIOFOCUS_GAIN -> if (resumeOnGain) { resumeOnGain = false; PlaybackEngine.command("play") }
             }
         } else {
@@ -69,12 +77,30 @@ class PlaybackService : Service() {
             nm.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.app_name), NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) })
         session = MediaSessionCompat(this, "HANAC-X").apply {
             setCallback(object : MediaSessionCompat.Callback() {
-                override fun onPlay() = PlaybackEngine.command("play")
-                override fun onPause() = PlaybackEngine.command("pause")
-                override fun onSkipToNext() = PlaybackEngine.command("next")
-                override fun onSkipToPrevious() = PlaybackEngine.command("prev")
-                override fun onStop() = PlaybackEngine.command("stop")
-                override fun onSeekTo(pos: Long) { PlaybackEngine.seekNative(pos) }
+                override fun onPlay() {
+                    PlaybackEngine.recordAudit("media_session_command", "command=play source=media_session")
+                    PlaybackEngine.command("play")
+                }
+                override fun onPause() {
+                    PlaybackEngine.recordAudit("media_session_command", "command=pause source=media_session")
+                    PlaybackEngine.command("pause")
+                }
+                override fun onSkipToNext() {
+                    PlaybackEngine.recordAudit("media_session_command", "command=next source=media_session")
+                    PlaybackEngine.command("next")
+                }
+                override fun onSkipToPrevious() {
+                    PlaybackEngine.recordAudit("media_session_command", "command=prev source=media_session")
+                    PlaybackEngine.command("prev")
+                }
+                override fun onStop() {
+                    PlaybackEngine.recordAudit("media_session_command", "command=stop source=media_session")
+                    PlaybackEngine.command("stop")
+                }
+                override fun onSeekTo(pos: Long) {
+                    PlaybackEngine.recordAudit("media_session_command", "command=seek source=media_session targetMs=" + pos)
+                    PlaybackEngine.seekNative(pos)
+                }
             })
             isActive = true
         }
