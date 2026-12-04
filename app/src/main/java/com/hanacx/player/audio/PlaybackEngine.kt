@@ -23,6 +23,7 @@ object PlaybackEngine {
     interface WebControl { fun cmd(name: String) }
 
     @Volatile var web: WebControl? = null
+    @Volatile var onExternalPause: (() -> Unit)? = null
     @Volatile var mode = Mode.IDLE; private set
     @Volatile var playing = false; private set
     @Volatile var title = "HANAC-X"; private set
@@ -342,12 +343,15 @@ object PlaybackEngine {
     }
 
     // ---- transport used by notification buttons / MediaSession / audio focus ----------------------------------------
-    fun command(c: String) {
-        recordAudit("transport_command", "command=" + c)
+    fun command(c: String, source: String = "external") {
+        recordAudit("transport_command", "command=" + c + " source=" + source)
         when (c) {
             "play" -> if (mode == Mode.NATIVE) resumeNative() else web?.cmd("play")
-            "pause" -> if (mode == Mode.NATIVE) pauseNative() else web?.cmd("pause")
-            "toggle" -> command(if (playing) "pause" else "play")
+            "pause" -> {
+                if (source != "audio_focus") onExternalPause?.invoke()
+                if (mode == Mode.NATIVE) pauseNative() else web?.cmd("pause")
+            }
+            "toggle" -> command(if (playing) "pause" else "play", source)
             "next", "prev" -> web?.cmd(c)                // the queue lives in the page
             "stop" -> endSession()
         }

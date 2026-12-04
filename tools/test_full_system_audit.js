@@ -199,14 +199,20 @@ assert.ok(playbackEngine.includes('if (!stopPlayerLocked())') &&
   playbackEngine.includes('if (old.isAlive)') &&
   playbackEngine.includes('decoder shutdown timeout'),
   'Native engine must not close/reopen while its decoder producer is still alive');
-const stopNativeBody = playbackEngine.match(/@Synchronized\\s+fun stopNative\\(\\)\\s*\\{([\\s\\S]*?)\\n    \\}/);
-assert.ok(stopNativeBody && stopNativeBody[1].includes('if (!stopPlayerLocked())') &&
-  stopNativeBody[1].indexOf('return') < stopNativeBody[1].indexOf('NativeEngine.nClose()'),
+const stopNativeStart = playbackEngine.indexOf('@Synchronized fun stopNative()');
+const stopNativeEnd = playbackEngine.indexOf('@Synchronized fun endSession()', stopNativeStart);
+const stopNativeBody = stopNativeStart >= 0 && stopNativeEnd > stopNativeStart
+  ? playbackEngine.slice(stopNativeStart, stopNativeEnd) : '';
+assert.ok(stopNativeBody.includes('if (!stopPlayerLocked())') &&
+  stopNativeBody.indexOf('return') < stopNativeBody.indexOf('NativeEngine.nClose()'),
   'Native stop must return before closing the engine when decoder join times out');
-const stopPlayerBody = playbackEngine.match(/private fun stopPlayerLocked\\(\\): Boolean \\{([\\s\\S]*?)\\n    \\}/);
-assert.ok(stopPlayerBody && stopPlayerBody[1].includes('if (old.isAlive)') &&
-  stopPlayerBody[1].includes('lastError = "decoder shutdown timeout"') &&
-  stopPlayerBody[1].indexOf('return false') < stopPlayerBody[1].indexOf('player === old'),
+const stopPlayerStart = playbackEngine.indexOf('private fun stopPlayerLocked(): Boolean {');
+const stopPlayerEnd = playbackEngine.indexOf('@Synchronized fun pauseNative()', stopPlayerStart);
+const stopPlayerBody = stopPlayerStart >= 0 && stopPlayerEnd > stopPlayerStart
+  ? playbackEngine.slice(stopPlayerStart, stopPlayerEnd) : '';
+assert.ok(stopPlayerBody.includes('if (old.isAlive)') &&
+  stopPlayerBody.includes('lastError = "decoder shutdown timeout"') &&
+  stopPlayerBody.indexOf('return false') < stopPlayerBody.indexOf('player === old'),
   'Decoder timeout must retain the live producer reference and refuse engine teardown');
 assert.ok(nativeTrackPlayer.includes('codec.flush()') && nativeTrackPlayer.includes('NativeEngine.nFlush()') &&
   nativeTrackPlayer.includes('while (off < frames && !stopReq && seekToMs < 0'),
@@ -249,6 +255,15 @@ assert.ok(playbackEngine.includes('native_play_deduplicated') && playbackEngine.
 assert.ok(playbackService.includes('media_session_command') && playbackService.includes('audio_focus_pause_requested') &&
   playbackService.includes('service_command') && playbackService.includes('source=notification_intent'),
   'pause trace must identify MediaSession, Audio Focus, and notification intent origins');
+assert.ok(playbackService.includes('e.playing || resumeOnGain') &&
+  playbackService.includes('Keep the focus request while transiently paused'),
+  'transient audio-focus loss must retain the request until AUDIOFOCUS_GAIN');
+assert.ok(playbackService.includes('PlaybackEngine.onExternalPause = { resumeOnGain = false }') &&
+  playbackService.includes('PlaybackEngine.command("pause", "audio_focus")'),
+  'explicit external pause must cancel auto-resume while system focus pause preserves it');
+assert.ok(playbackEngine.includes('onExternalPause?.invoke()') &&
+  playbackEngine.includes('source != "audio_focus"'),
+  'transport trace must distinguish user pause from focus-managed pause');
 assert.ok(!/\+\s*\+\s*'/.test(nativeUi), 'Native volume panel must not contain invalid unary-plus concatenation');
 
 console.log('PASS Full System Audit: seek coalescing, native track switching, persistent SAF metadata, Android insets and Native UI');

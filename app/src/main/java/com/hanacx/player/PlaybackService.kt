@@ -42,7 +42,10 @@ class PlaybackService : Service() {
     private val listener: () -> Unit = { refresh() }
 
     private val noisy = object : BroadcastReceiver() {            // headphones / DAC unplugged
-        override fun onReceive(c: Context?, i: Intent?) { PlaybackEngine.recordAudit("audio_becoming_noisy", "mode=" + PlaybackEngine.mode); if (PlaybackEngine.playing) PlaybackEngine.command("pause") }
+        override fun onReceive(c: Context?, i: Intent?) {
+            PlaybackEngine.recordAudit("audio_becoming_noisy", "mode=" + PlaybackEngine.mode)
+            if (PlaybackEngine.playing) PlaybackEngine.command("pause", "audio_becoming_noisy")
+        }
     }
 
     private val focusCb = AudioManager.OnAudioFocusChangeListener { change ->
@@ -53,14 +56,15 @@ class PlaybackService : Service() {
                 AudioManager.AUDIOFOCUS_LOSS -> {
                     resumeOnGain = false
                     PlaybackEngine.recordAudit("audio_focus_pause_requested", "change=LOSS source=audio_focus")
-                    PlaybackEngine.command("pause"); abandonFocus()
+                    PlaybackEngine.command("pause", "audio_focus"); abandonFocus()
                 }
                 AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
                     resumeOnGain = PlaybackEngine.playing
                     PlaybackEngine.recordAudit("audio_focus_pause_requested", "change=LOSS_TRANSIENT source=audio_focus resumeOnGain=" + resumeOnGain)
-                    PlaybackEngine.command("pause")
+                    // Keep the focus request while transiently paused; abandoning here prevents AUDIOFOCUS_GAIN.
+                    PlaybackEngine.command("pause", "audio_focus")
                 }
-                AudioManager.AUDIOFOCUS_GAIN -> if (resumeOnGain) { resumeOnGain = false; PlaybackEngine.command("play") }
+                AudioManager.AUDIOFOCUS_GAIN -> if (resumeOnGain) { resumeOnGain = false; PlaybackEngine.command("play", "audio_focus_gain") }
             }
         } else {
             resumeOnGain = false
@@ -71,6 +75,7 @@ class PlaybackService : Service() {
     override fun onCreate() {
         super.onCreate()
         PlaybackEngine.init(this)
+        PlaybackEngine.onExternalPause = { resumeOnGain = false }
         nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         am = getSystemService(AUDIO_SERVICE) as AudioManager
         if (Build.VERSION.SDK_INT >= 26)
@@ -79,11 +84,11 @@ class PlaybackService : Service() {
             setCallback(object : MediaSessionCompat.Callback() {
                 override fun onPlay() {
                     PlaybackEngine.recordAudit("media_session_command", "command=play source=media_session")
-                    PlaybackEngine.command("play")
+                    PlaybackEngine.command("play", "media_session")
                 }
                 override fun onPause() {
                     PlaybackEngine.recordAudit("media_session_command", "command=pause source=media_session")
-                    PlaybackEngine.command("pause")
+                    PlaybackEngine.command("pause", "media_session")
                 }
                 override fun onSkipToNext() {
                     PlaybackEngine.recordAudit("media_session_command", "command=next source=media_session")
@@ -95,7 +100,7 @@ class PlaybackService : Service() {
                 }
                 override fun onStop() {
                     PlaybackEngine.recordAudit("media_session_command", "command=stop source=media_session")
-                    PlaybackEngine.command("stop")
+                    PlaybackEngine.command("stop", "media_session")
                 }
                 override fun onSeekTo(pos: Long) {
                     PlaybackEngine.recordAudit("media_session_command", "command=seek source=media_session targetMs=" + pos)
@@ -113,7 +118,7 @@ class PlaybackService : Service() {
         goForeground()
         intent?.takeIf { it.action == ACTION_CMD }?.getStringExtra(EXTRA_CMD)?.let {
             PlaybackEngine.recordAudit("service_command", "command=" + it + " source=notification_intent")
-            PlaybackEngine.command(it)
+            PlaybackEngine.command(it, "notification_intent")
         }
         refresh()
         return START_NOT_STICKY
@@ -148,7 +153,8 @@ class PlaybackService : Service() {
             .build())
 
         if (e.playing) acquireWake() else releaseWake()
-        if (e.mode == PlaybackEngine.Mode.NATIVE && e.playing) requestFocus() else abandonFocus()
+        // A transient focus loss pauses playback but must retain the request so GAIN can resume it.
+        if (e.mode == PlaybackEngine.Mode.NATIVE && (e.playing || resumeOnGain)) requestFocus() else abandonFocus()
         nm.notify(NOTIF_ID, buildNotification())
     }
 
@@ -209,7 +215,9 @@ class PlaybackService : Service() {
     override fun onDestroy() {
         PlaybackEngine.listeners.remove(listener)
         try { unregisterReceiver(noisy) } catch (_: Exception) {}
-        releaseWake(); abandonFocus(); session.isActive = false; session.release()
+        releaseWake(); abandonFocus()
+        PlaybackEngine.onExternalPause = null
+        session.isActive = false; session.release()
         super.onDestroy()
     }
 
