@@ -217,16 +217,20 @@ const stopNativeStart = playbackEngine.indexOf('@Synchronized fun stopNative()')
 const stopNativeEnd = playbackEngine.indexOf('@Synchronized fun endSession()', stopNativeStart);
 const stopNativeBody = stopNativeStart >= 0 && stopNativeEnd > stopNativeStart
   ? playbackEngine.slice(stopNativeStart, stopNativeEnd) : '';
-assert.ok(stopNativeBody.includes('if (!stopPlayerLocked())') &&
-  stopNativeBody.indexOf('return') < stopNativeBody.indexOf('NativeEngine.nClose()'),
-  'Native stop must return before closing the engine when decoder join times out');
+const stopGuardAt = stopNativeBody.indexOf('if (!stopPlayerLocked())');
+const stopGuardReturnAt = stopNativeBody.indexOf('return', stopGuardAt);
+const stopCloseAt = stopNativeBody.indexOf('NativeEngine.nClose()', stopGuardAt);
+assert.ok(stopGuardAt >= 0 && stopGuardReturnAt > stopGuardAt && stopGuardReturnAt < stopCloseAt,
+  'Native stop must return from the failed decoder-stop branch before closing the engine');
 const stopPlayerStart = playbackEngine.indexOf('private fun stopPlayerLocked(): Boolean {');
 const stopPlayerEnd = playbackEngine.indexOf('@Synchronized fun pauseNative()', stopPlayerStart);
 const stopPlayerBody = stopPlayerStart >= 0 && stopPlayerEnd > stopPlayerStart
   ? playbackEngine.slice(stopPlayerStart, stopPlayerEnd) : '';
-assert.ok(stopPlayerBody.includes('if (old.isAlive)') &&
-  stopPlayerBody.includes('lastError = "decoder shutdown timeout"') &&
-  stopPlayerBody.indexOf('return false') < stopPlayerBody.indexOf('player === old'),
+const aliveGuardAt = stopPlayerBody.indexOf('if (old.isAlive)');
+const timeoutReturnAt = stopPlayerBody.indexOf('return false', aliveGuardAt);
+const clearProducerAt = stopPlayerBody.indexOf('if (player === old)', aliveGuardAt);
+assert.ok(aliveGuardAt >= 0 && stopPlayerBody.includes('lastError = "decoder shutdown timeout"') &&
+  timeoutReturnAt > aliveGuardAt && timeoutReturnAt < clearProducerAt,
   'Decoder timeout must retain the live producer reference and refuse engine teardown');
 assert.ok(nativeTrackPlayer.includes('codec.flush()') && nativeTrackPlayer.includes('NativeEngine.nFlush()') &&
   nativeTrackPlayer.includes('while (off < frames && !stopReq && seekToMs < 0'),
