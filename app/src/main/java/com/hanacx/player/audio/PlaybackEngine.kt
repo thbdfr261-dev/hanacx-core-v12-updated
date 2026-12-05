@@ -33,8 +33,40 @@ object PlaybackEngine {
 
     // Bounded metadata-only diagnostic trace. Never stores PCM or user file contents.
     private val auditEvents = java.util.ArrayDeque<JSONObject>()
+    private fun auditCategory(event: String): String = when {
+        event.startsWith("audio_focus") || event.contains("noisy") -> "AUDIO_FOCUS"
+        event.contains("decoder") || event.contains("codec") || event.contains("format") -> "DECODER"
+        event.contains("oboe") || event.contains("output") || event.contains("route") || event.contains("bitperfect") -> "OBOE_ROUTE"
+        event.contains("jni") || event.contains("native_engine") -> "JNI_NATIVE"
+        event.contains("dsp") || event.contains("meter") -> "DSP_PCM"
+        event.contains("seek") || event.contains("transport") || event.contains("play") || event.contains("pause") -> "PLAYBACK_CONTROL"
+        else -> "LIFECYCLE"
+    }
+    private fun auditSeverity(event: String): String = when {
+        event.contains("error") || event.contains("failed") || event.contains("timeout") ||
+            event.contains("lost") || event.contains("crash") -> "ERROR"
+        event.contains("underrun") || event.contains("fallback") || event.contains("ignored") ||
+            event.contains("interrupted") -> "WARNING"
+        else -> "INFO"
+    }
+    private fun errorCode(message: String): String {
+        val value = message.lowercase()
+        return when {
+            value.contains("timeout") -> "DECODER_STOP_TIMEOUT"
+            value.contains("output device lost") || value.contains("device disconnected") -> "OUTPUT_DEVICE_LOST"
+            value.contains("cannot open audio output") -> "OBOE_OPEN_FAILED"
+            value.contains("unsupported pcm") || value.contains("unsupported channel") -> "PCM_FORMAT_UNSUPPORTED"
+            value.contains("no audio track") -> "DECODER_NO_AUDIO_TRACK"
+            value.contains("cannot set input rate") -> "PCM_RATE_SWITCH_FAILED"
+            value.isBlank() -> ""
+            else -> "NATIVE_PLAYBACK_ERROR"
+        }
+    }
     @Synchronized fun recordAudit(event: String, detail: String = "") {
+        val severity = auditSeverity(event)
         val item = JSONObject().put("timeMs", System.currentTimeMillis()).put("event", event)
+            .put("category", auditCategory(event)).put("severity", severity)
+            .put("code", if (severity == "ERROR") errorCode(detail) else "")
             .put("detail", detail.take(500)).put("mode", mode.name).put("playing", playing)
             .put("thread", Thread.currentThread().name)
         if (auditEvents.size >= 160) auditEvents.removeFirst()
@@ -42,13 +74,24 @@ object PlaybackEngine {
     }
     @Synchronized fun auditReportJson(): String {
         val events = JSONArray()
-        auditEvents.forEach { events.put(it) }
+        val diagnostics = JSONArray()
+        var errors = 0; var warnings = 0
+        auditEvents.forEach {
+            events.put(it)
+            val severity = it.optString("severity", "INFO")
+            if (severity == "ERROR" || severity == "WARNING") {
+                diagnostics.put(it)
+                if (severity == "ERROR") errors++ else warnings++
+            }
+        }
         val snapshot = try { JSONObject(statusJson()) } catch (t: Throwable) {
             JSONObject().put("error", t.javaClass.simpleName + ": " + (t.message ?: ""))
         }
         return JSONObject().put("generatedAtMs", System.currentTimeMillis())
             .put("mode", mode.name).put("playing", playing).put("snapshot", snapshot)
-            .put("events", events).toString()
+            .put("diagnosticSummary", JSONObject().put("errors", errors).put("warnings", warnings)
+                .put("eventsInspected", auditEvents.size))
+            .put("diagnostics", diagnostics).put("events", events).toString()
     }
 
     private lateinit var app: Context
@@ -413,6 +456,8 @@ object PlaybackEngine {
         if (mode == Mode.NATIVE) {
             val i = NativeEngine.nInfo()
             o.put("positionMs", positionMs()).put("durationMs", durationMs).put("ended", endedSent)
+                .put("decoderAlive", player?.isAlive == true).put("outputOpen", i[0] > 0)
+                .put("pendingSeek", pendingNativeSeekMs != null).put("errorCode", errorCode(lastError))
                 .put("rate", i[0]).put("exclusive", i[1] == 1).put("resampled", i[2] == 1)
                 .put("intBits", i[3]).put("underruns", i[4]).put("limiter", i[5] == 1)
                 .put("bitPerfect", bitPerfectActive).put("bitPerfectRequested", wantBitPerfect)
