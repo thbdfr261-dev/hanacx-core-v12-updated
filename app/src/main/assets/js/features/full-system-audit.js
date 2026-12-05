@@ -52,7 +52,9 @@
         underruns: Number(status.underruns || 0), overruns: Number(oboe.callbackOverruns || 0),
         oversized: Number(oboe.oversizedCallbacks || 0), exceptions: Number(oboe.callbackExceptions || 0),
         invalid: Number(oboe.invalidCallbacks || 0), safetySilence: Number(oboe.safetySilenceFrames || 0),
-        errorAfterClose: Number(oboe.errorAfterClose || 0), outputOpen: status.outputOpen === true,
+        errorAfterClose: Number(oboe.errorAfterClose || 0),
+        xrunCount: Number(oboe.xrunCount == null ? -1 : oboe.xrunCount),
+        xrunSupported: oboe.xrunSupported === true, outputOpen: status.outputOpen === true,
         decoderAlive: status.decoderAlive === true
       };
       monitorOnce('native-output-missing', current.playing && !current.outputOpen,
@@ -70,6 +72,8 @@
 
       if (monitorPrevious && monitorPrevious.mode === 'NATIVE') {
         var dUnderruns = current.underruns - monitorPrevious.underruns;
+        var dXruns = current.xrunCount >= 0 && monitorPrevious.xrunCount >= 0
+          ? current.xrunCount - monitorPrevious.xrunCount : 0;
         var dOverruns = current.overruns - monitorPrevious.overruns;
         var dOversized = current.oversized - monitorPrevious.oversized;
         var dExceptions = current.exceptions - monitorPrevious.exceptions;
@@ -78,6 +82,9 @@
         if (dUnderruns > 0) monitorRecord('PCM_RING', 'WARNING', 'PCM_RING_UNDERRUN',
           'PCM ring underrun counter increased by ' + dUnderruns + '.',
           { delta: dUnderruns, total: current.underruns });
+        if (dXruns > 0) monitorRecord('OBOE_HARDWARE', 'WARNING', 'OBOE_HARDWARE_XRUN',
+          'Android audio device XRun counter increased by ' + dXruns + '. An XRun may be audible as a pop or glitch.',
+          { delta: dXruns, total: current.xrunCount });
         if (dOverruns > 0) monitorRecord('OBOE_CALLBACK', 'WARNING', 'OBOE_CALLBACK_BUDGET_OVERRUN',
           'Audio callback exceeded its time budget ' + dOverruns + ' additional time(s).',
           { delta: dOverruns, total: current.overruns, maxCallbackUs: Number(oboe.maxCallbackUs || 0) });
@@ -121,7 +128,8 @@
         { state: ctx ? String(ctx.state) : 'missing', sampleRate: ctx ? Number(ctx.sampleRate || 0) : 0 });
       monitorPrevious = status ? { mode: status.mode, playing: !!status.playing, callbacks: 0,
         underruns: 0, overruns: 0, oversized: 0, exceptions: 0, invalid: 0, safetySilence: 0,
-        errorAfterClose: 0, outputOpen: false, decoderAlive: false } : null;
+        errorAfterClose: 0, xrunCount: -1, xrunSupported: false,
+        outputOpen: false, decoderAlive: false } : null;
       monitorStallTicks = 0;
       monitorStallReported = false;
     }
@@ -312,7 +320,8 @@
     var oboeFaults = oboe ? Number(oboe.oversizedCallbacks || 0) +
       Number(oboe.callbackExceptions || 0) + Number(oboe.errorAfterClose || 0) : 0;
     var oboeWarnings = oboe ? Number(oboe.callbackOverruns || 0) +
-      Number(oboe.invalidCallbacks || 0) + Number(oboe.safetySilenceFrames || 0) : 0;
+      Number(oboe.invalidCallbacks || 0) + Number(oboe.safetySilenceFrames || 0) +
+      (Number(oboe.xrunCount || 0) > 0 ? 1 : 0) : 0;
     add('native.oboe_callback_integrity', 'Playback & Routing', 'Oboe callback integrity',
       !nativeActive || !oboe || oboe.telemetryAvailable !== true ? 'NOT_TESTED' :
         (oboeFaults > 0 ? 'FAIL' : (oboeWarnings > 0 || Number(ns.underruns || 0) > 0 ? 'WARNING' :
@@ -323,6 +332,20 @@
           ', overruns=' + Number(oboe.callbackOverruns || 0) + ', oversized=' + Number(oboe.oversizedCallbacks || 0) +
           ', exceptions=' + Number(oboe.callbackExceptions || 0) + ', safetySilenceFrames=' + Number(oboe.safetySilenceFrames || 0) + '.'),
       oboe || { available: false });
+    add('native.oboe_hardware_xruns', 'Playback & Routing', 'Oboe hardware XRun telemetry',
+      !nativeActive || !oboe || oboe.telemetryAvailable !== true || oboe.xrunSupported !== true ? 'NOT_TESTED' :
+        (Number(oboe.xrunCount || 0) > 0 ? 'WARNING' : 'PASS'),
+      !nativeActive ? 'Native playback is not active; hardware XRun count was not sampled.' :
+        (!oboe || oboe.telemetryAvailable !== true ? 'Extended Oboe telemetry is unavailable.' :
+          (oboe.xrunSupported !== true ? 'This route/device does not expose Oboe XRun count.' :
+            'Hardware XRun count=' + Number(oboe.xrunCount || 0) +
+              ' (query result=' + Number(oboe.xrunResult || 0) + ').')),
+      { supported: !!(oboe && oboe.xrunSupported), count: oboe ? Number(oboe.xrunCount == null ? -1 : oboe.xrunCount) : null,
+        result: oboe ? Number(oboe.xrunResult || 0) : null,
+        actualSampleRate: oboe ? Number(oboe.actualSampleRate || 0) : null,
+        actualChannelCount: oboe ? Number(oboe.actualChannelCount || 0) : null,
+        streamStateCode: oboe ? Number(oboe.streamStateCode || 0) : null,
+        currentBufferFrames: oboe ? Number(oboe.currentBufferFrames || 0) : null });
     add('native.stream_open_health', 'Playback & Routing', 'Oboe stream open/start health',
       mode !== 'NATIVE' || !oboe || oboe.telemetryAvailable !== true ? 'NOT_TESTED' :
         ((ns.playing && ns.outputOpen !== true) ||
