@@ -2,10 +2,17 @@
  5. NAVIGATION & FLOATING RADIO WINDOW CONTROLLER
  ---------------------------------------------------------------------- */
         function switchTab(tab) {
+            const alreadyOnTab = state.currentTab === tab;
+            const leavingSettingsSubPage = tab === 'settings' && !!state.settingsSubPage;
+            if (alreadyOnTab && !leavingSettingsSubPage) {
+                if (typeof closeBottomSheet === 'function') closeBottomSheet();
+                window.scrollTo({ top: 0, behavior: 'auto' });
+                return; // Do not destroy/rebuild the current DOM just to reselect its active tab.
+            }
             state.currentTab = tab;
             state.settingsSubPage = null;
             if (typeof closeBottomSheet === 'function') closeBottomSheet();
-            window.scrollTo(0, 0);
+            window.scrollTo({ top: 0, behavior: 'auto' });
 
             ['library', 'radio', 'dsp', 'settings'].forEach(t => {
                 const btn = document.getElementById(`nav-${t}`);
