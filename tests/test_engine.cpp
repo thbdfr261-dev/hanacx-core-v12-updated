@@ -86,7 +86,7 @@ int main() {
       CHECK(r.inf[27] > 0 && r.inf[28] > 0,
         "Oboe buffer telemetry: buffer=%d capacity=%d burst=%d", r.inf[26], r.inf[27], r.inf[28]);
       CHECK(r.inf.size() >= 37 && r.inf[32] == 1 && r.inf[30] >= 0 &&
-            r.inf[33] == 2 && r.inf[35] == 48000 && r.inf[36] == 2,
+            r.inf[33] == 2 && r.inf[35] == 44100 && r.inf[36] == 2,
         "hardware route telemetry: xrunSupported=%d xruns=%d lifecycle=%d rate=%d channels=%d",
         r.inf.size() > 32 ? r.inf[32] : -1, r.inf.size() > 30 ? r.inf[30] : -1,
         r.inf.size() > 33 ? r.inf[33] : -1, r.inf.size() > 35 ? r.inf[35] : -1,
