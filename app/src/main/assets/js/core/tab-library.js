@@ -64,7 +64,8 @@
         // Artwork/tag warm-up can refresh one visible track without rebuilding the whole Library.
         function refreshLibraryTrackUi(track, metadataChanged = false) {
             if (!track || state.currentTab !== 'library' || !state.isScanned) return false;
-            if (metadataChanged && state.librarySubTab !== 'songs' && state.librarySubTab !== 'folders') {
+            if (metadataChanged && (state.librarySubTab !== 'songs' && state.librarySubTab !== 'folders' ||
+                String(state.searchQuery || '').trim())) {
                 return refreshLibraryResults();
             }
 
