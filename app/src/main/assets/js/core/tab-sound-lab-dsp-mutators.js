@@ -6,6 +6,35 @@
             return `<span class="tnum micro-label px-1.5 py-0.5 aura-ctrl font-semibold ${meta.badgeClass}" title="${meta.desc}">${meta.label}</span>`;
         }
 
+        function renderSoundLabActiveMode() {
+            return state.labMode === 'quick' ? renderQuickLabView()
+                : state.labMode === 'tone' ? renderProToneSection(state.dsp)
+                : state.labMode === 'vocal' ? renderProVocalSection(state.dsp)
+                : state.labMode === 'dynamics' ? renderProDynamicsSection(state.dsp)
+                : state.labMode === 'spatial' ? renderProSpatialSection(state.dsp)
+                : renderNeuralMonitorView();
+        }
+
+        function updateSoundLabMode(mode) {
+            const allowed = ['quick', 'tone', 'vocal', 'dynamics', 'spatial', 'neural'];
+            if (allowed.indexOf(mode) < 0 || state.labMode === mode) return;
+            state.labMode = mode;
+            document.querySelectorAll('.hx-soundlab-mode-btn').forEach(button => {
+                const active = button.dataset.labMode === mode;
+                button.classList.toggle('is-active', active);
+                button.classList.toggle('aura-accent-pill', active);
+                button.classList.toggle('shadow-sm', active);
+                button.classList.toggle('opacity-90', !active);
+                button.setAttribute('aria-pressed', String(active));
+            });
+            const workspace = document.getElementById('hx-soundlab-workspace');
+            if (!workspace) { renderApp(); return; }
+            workspace.innerHTML = renderSoundLabActiveMode();
+            // Draw only the visual scopes which now exist; audio/DSP nodes are not re-created.
+            try { if (typeof drawSpectrumAndCurveCanvas === 'function') drawSpectrumAndCurveCanvas(); } catch (_) {}
+            try { if (typeof drawGoniometerCanvas === 'function') drawGoniometerCanvas(); } catch (_) {}
+        }
+
         function renderSoundLabTab() {
             const nStatus = state.neural.outOfSyncSim
                 ? 'OUT-OF-SYNC'
@@ -57,19 +86,16 @@
                     <!-- 2. SOUND LAB 6 SUB-MODE SWITCHER -->
                     <nav class="aura-card hx-soundlab-mode-grid" aria-label="หมวดปรับแต่งเสียง">
                         ${subModes.map(m => `
-                            <button type="button" aria-pressed="${state.labMode === m.id}" onclick="state.labMode = '${m.id}'; renderApp();" class="hx-soundlab-mode-btn aura-ctrl micro-label font-semibold transition-all ${state.labMode === m.id ? 'is-active aura-accent-pill shadow-sm' : 'opacity-90 hover:opacity-100'}">
+                            <button type="button" data-lab-mode="${m.id}" aria-pressed="${state.labMode === m.id}" onclick="updateSoundLabMode('${m.id}')" class="hx-soundlab-mode-btn aura-ctrl micro-label font-semibold transition-all ${state.labMode === m.id ? 'is-active aura-accent-pill shadow-sm' : 'opacity-90 hover:opacity-100'}">
                                 <span>${m.label}</span>
                             </button>
                         `).join('')}
                     </nav>
 
                     <!-- 3. ACTIVE SUB-MODE WORKSPACE -->
-                    ${state.labMode === 'quick' ? renderQuickLabView()
-                      : state.labMode === 'tone' ? renderProToneSection(state.dsp)
-                      : state.labMode === 'vocal' ? renderProVocalSection(state.dsp)
-                      : state.labMode === 'dynamics' ? renderProDynamicsSection(state.dsp)
-                      : state.labMode === 'spatial' ? renderProSpatialSection(state.dsp)
-                      : renderNeuralMonitorView()}
+                    <section id="hx-soundlab-workspace" aria-live="off">
+                        ${renderSoundLabActiveMode()}
+                    </section>
                 </div>
             `;
         }
