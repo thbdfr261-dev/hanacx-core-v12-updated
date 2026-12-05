@@ -142,7 +142,8 @@ public:
             const int32_t burst = stream_->getFramesPerBurst();
             if (burst > 0) {
                 const int32_t requested = std::min(stream_->getBufferCapacityInFrames(), burst * 4);
-                bufferFrames_.store(stream_->setBufferSizeInFrames(requested), std::memory_order_relaxed);
+                const auto bufferResult = stream_->setBufferSizeInFrames(requested);
+                bufferFrames_.store(bufferResult ? bufferResult.value() : 0, std::memory_order_relaxed);
             }
         }
         bufferCapacityFrames_.store(stream_->getBufferCapacityInFrames(), std::memory_order_relaxed);
