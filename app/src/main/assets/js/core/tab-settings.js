@@ -252,7 +252,7 @@
         function renderSettingsAuditPanel() {
             return '<div class="flex flex-col gap-3" id="hx-full-system-audit">' +
                 '<div class="aura-card p-4 flex flex-col gap-3">' +
-                    '<div><h4 class="text-xs font-semibold">HANAC-X // DEEP AUDIO &amp; SYSTEM DIAGNOSTICS</h4><p class="micro-label mt-1" style="color:var(--text-secondary)">11 modules · Passive monitor · Read only · No PCM capture</p></div>' +
+                    '<div><h4 class="text-xs font-semibold">HANAC-X // DEEP AUDIO &amp; SYSTEM DIAGNOSTICS</h4><p class="micro-label mt-1" style="color:var(--text-secondary)">12 modules · Passive monitor · UI performance metrics · Read only · No PCM capture</p></div>' +
                     '<p class="micro-label" style="color:var(--text-secondary)">เฝ้าดู Web Audio, Media, Native Bridge, Decoder, JNI, Oboe Callback, Buffer, Route, DSP, Android และ Crash Evidence อัตโนมัติ โดยไม่สั่งหยุดหรือเปลี่ยนเสียง</p>' +
                     '<div class="aura-subsurface p-3 flex flex-col gap-1"><span class="text-xs font-semibold">AUTO MONITOR</span><span id="hx-audit-live" class="micro-label" style="color:var(--text-secondary)">เก็บเฉพาะเหตุการณ์และตัวเลขสถานะเป็นช่วง ๆ ขณะ WebView ทำงาน — ไม่บันทึกเสียงดิบ</span></div>' +
                     '<div class="grid grid-cols-2 gap-2"><button onclick="hxRunFullSystemAudit()" class="py-3 aura-ctrl aura-accent-pill text-xs font-semibold">ตรวจทั้งหมดตอนนี้</button><button onclick="hxCopyFullSystemAudit()" class="py-3 aura-ctrl aura-subsurface text-xs font-semibold">คัดลอกผลล่าสุด (JSON)</button></div>' +
