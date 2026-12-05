@@ -474,6 +474,14 @@ assert.ok(radioDirectory.includes('function renderRadioStationsPanel()') &&
   radioDirectory.includes('id="radio-search-input"') &&
   radioDirectory.includes('id="radio-stations-list"'),
   'Radio search must keep the search input mounted and replace only the station results panel');
+assert.ok(radioDirectory.includes("refreshRadioStationsPanel();") &&
+  radioDirectory.includes("if (state.radio.country === 'FAV') refreshRadioStationsPanel();") &&
+  radioDirectory.includes('loading="lazy" decoding="async"') &&
+  radioDirectory.includes('data-radio-country=') &&
+  radioDirectory.includes('data-radio-genre='),
+  'Radio must refresh only result content while typing, lazy-load logos, and expose stateful filter buttons');
+assert.equal(report.checks.find(x => x.id === 'ui.radio_incremental_search').status, 'PASS');
+assert.equal(report.checks.find(x => x.id === 'ui.soundlab_scoped_modes').status, 'PASS');
 const radioFetchStart = radioDirectory.indexOf('window.fetchGlobalRadioStations');
 const radioFetchEnd = radioDirectory.indexOf('window.selectRadioCountry', radioFetchStart);
 assert.ok(radioFetchStart >= 0 && radioFetchEnd > radioFetchStart &&
@@ -487,6 +495,10 @@ assert.ok(soundLabUi.includes('function renderSoundLabActiveMode()') &&
   soundLabUi.includes('id="hx-soundlab-workspace"') &&
   soundLabUi.includes('workspace.innerHTML = renderSoundLabActiveMode()'),
   'Sound Lab mode changes must update only the active workspace rather than rebuilding the app shell');
+assert.ok(soundLabUi.includes('data-lab-mode=') &&
+  soundLabUi.includes("button.setAttribute('aria-pressed', String(active))") &&
+  soundLabUi.includes('if (window.lucide) lucide.createIcons()'),
+  'Sound Lab mode switcher must preserve accessible selected state and hydrate icons in the new workspace');
 assert.ok(uiCss.includes('#radio-stations-list .hx-radio-station-card') &&
   uiCss.includes('.hx-soundlab-mode-btn,'),
   'UI performance CSS must optimize Radio station cards and Sound Lab mode chips');
