@@ -61,13 +61,18 @@ object PlaybackEngine {
             value.contains("decoder_stop_timeout") || value.contains("decoder shutdown timeout") -> "DECODER_STOP_TIMEOUT"
             value.contains("decoder_stop_interrupted") || value.contains("decoder shutdown interrupted") -> "DECODER_STOP_INTERRUPTED"
             value.contains("hardware_xrun") -> "OBOE_HARDWARE_XRUN"
+            value.contains("pcm_ring_underrun") -> "PCM_RING_UNDERRUN"
             value.contains("callback_budget_overrun") -> "OBOE_CALLBACK_BUDGET_OVERRUN"
             value.contains("callback_exception") -> "OBOE_CALLBACK_EXCEPTION"
             value.contains("callback_buffer_overflow") -> "OBOE_CALLBACK_BUFFER_OVERFLOW"
             value.contains("callback_stalled") -> "OBOE_CALLBACK_STALLED"
             value.contains("safety_silence") -> "OBOE_SAFETY_SILENCE"
             value.contains("invalid_callback") -> "OBOE_INVALID_CALLBACK"
-            else -> errorCode(detail)
+            value.contains("stream_error_after_close") -> "OBOE_ERROR_AFTER_CLOSE"
+            value.contains("stream_open_failed") || value.contains("oboe open failed") -> "OBOE_OPEN_FAILED"
+            value.contains("open_fallback") -> "OBOE_OPEN_FALLBACK"
+            value.contains("bitperfect_route_fallback") -> "BITPERFECT_ROUTE_FALLBACK"
+            else -> if (auditSeverity(event, detail) == "ERROR") errorCode(detail) else ""
         }
     }
     private fun errorCode(message: String): String {
