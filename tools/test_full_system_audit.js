@@ -12,7 +12,9 @@ function fixture(options) {
     webViewAvailable: true, webViewPackage: 'com.google.android.webview', webViewVersionName: '149.0.7827.5', webViewVersionCode: 782705,
     notificationPermissionGranted: true, recordAudioPermissionGranted: false,
     folderGrantCount: 2, persistedReadGrantCount: 2, allowBackupEnabled: false,
-    cleartextTrafficAllowed: true, debuggableBuild: true
+    cleartextTrafficAllowed: true, debuggableBuild: true,
+    processExitHistoryAvailable: options.processExitHistoryAvailable !== false,
+    processExitHistory: options.processExitHistory || []
   };
   const native = {
     available: true, version: 9,
@@ -190,6 +192,18 @@ assert.equal(nativeDspEvidence.evidence.webBackendSynthetic, true);
 assert.equal(nativeDspEvidence.evidence.pcmProcessingVerified, false,
   'bridge reachability must not be represented as proof of processed PCM');
 
+const nativeCrashHistory = fixture({ processExitHistory: [
+  { reason: 5, reasonName: 'NATIVE_CRASH', status: 11, timestampMs: 1760000000000,
+    processName: 'com.hanacx.player', importance: 100, pssKb: 120000, rssKb: 150000, traceAvailable: true }
+] }).context.window.hxRunFullSystemAudit();
+assert.equal(nativeCrashHistory.checks.find(x => x.id === 'stability.process_exit_history').status, 'FAIL',
+  'Android native crash exit records must be surfaced as a process failure');
+assert.equal(nativeCrashHistory.checks.find(x => x.id === 'stability.process_exit_history').evidence.entries[0].traceAvailable, true);
+const noExitHistoryApi = fixture({ processExitHistoryAvailable: false })
+  .context.window.hxRunFullSystemAudit();
+assert.equal(noExitHistoryApi.checks.find(x => x.id === 'stability.process_exit_history').status, 'NOT_TESTED',
+  'process exit history must not pass when the OS API is unavailable');
+
 assert.equal(report.checks.find(x => x.id === 'android.snapshot').status, 'PASS');
 assert.equal(report.checks.find(x => x.id === 'android.webview_version').status, 'PASS');
 assert.equal(report.checks.find(x => x.id === 'android.bridge_version').status, 'PASS');
@@ -228,6 +242,7 @@ const indexHtml = readRepoFile('app/src/main/assets/index.html');
 const settingsJs = readRepoFile('app/src/main/assets/js/core/tab-settings.js');
 const nativeBridgeJs = readRepoFile('app/src/main/assets/native-bridge.js');
 const bridgeKt = readRepoFile('app/src/main/java/com/hanacx/player/HanacBridge.kt');
+const playbackEngine = readRepoFile('app/src/main/java/com/hanacx/player/audio/PlaybackEngine.kt');
 const manifest = readRepoFile('app/src/main/AndroidManifest.xml');
 const ci = readRepoFile('.github/workflows/ci.yml');
 const irLoader = readRepoFile('app/src/main/assets/js/audio/impulse-response-loader.js');
@@ -399,6 +414,9 @@ assert.ok(fakeOboe.includes('failOpen') && fakeOboe.includes('failStart') &&
   fakeOboe.includes('onErrorBeforeClose'), 'fake Oboe must simulate open/start/disconnect failures');
 assert.ok(crashDiagnostics.includes('setDefaultUncaughtExceptionHandler') &&
   crashDiagnostics.includes('JVM_UNCAUGHT_ONLY'), 'crash recorder must persist bounded JVM crash metadata only');
+assert.ok(bridgeKt.includes('getHistoricalProcessExitReasons') &&
+  bridgeKt.includes('REASON_CRASH_NATIVE') && bridgeKt.includes('traceAvailable'),
+  'Android snapshot must inspect historical Native Crash/ANR exit metadata and trace availability');
 assert.ok(mainActivity.includes('AudioCrashDiagnostics.install') &&
   mainActivity.includes('webview_main_frame_error'), 'MainActivity must install crash recorder and observe main-frame WebView failures');
 assert.ok(source.includes('passiveMonitorTick') && source.includes('window.setInterval(passiveMonitorTick, 2500)') &&
