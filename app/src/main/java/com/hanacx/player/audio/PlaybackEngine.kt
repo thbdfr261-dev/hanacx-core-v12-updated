@@ -211,7 +211,7 @@ object PlaybackEngine {
         diagLastOversizedCallbacks = reportDelta(12, diagLastOversizedCallbacks,
             "oboe_callback_buffer_overflow", "Oboe oversized callbacks")
         diagLastCallbackExceptions = reportDelta(14, diagLastCallbackExceptions,
-            "oboe_callback_exception", "Oboe callback exceptions", "ERROR")
+            "oboe_callback_exception", "Oboe callback exceptions")
         diagLastInvalidCallbacks = reportDelta(13, diagLastInvalidCallbacks,
             "oboe_invalid_callback", "Invalid Oboe callback arguments")
         diagLastSafetySilenceFrames = reportDelta(15, diagLastSafetySilenceFrames,
