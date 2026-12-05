@@ -37,6 +37,8 @@ public:
         int32_t exclusiveFallbacks = 0, formatFallbacks = 0;
         int32_t bufferFrames = 0, bufferCapacityFrames = 0, framesPerBurst = 0;
         int32_t configuredDeviceId = oboe::kUnspecified, actualFormatBits = 0;
+        int32_t xrunCount = -1, xrunResult = 0, xrunSupported = 0;
+        int32_t streamState = 0, currentBufferFrames = 0, actualSampleRate = 0, actualChannelCount = 0;
     };
     void resetDiagnostics() {
         callbacks_.store(0); callbackFrames_.store(0); callbackOverruns_.store(0);
@@ -72,6 +74,18 @@ public:
         d.framesPerBurst = framesPerBurst_.load(std::memory_order_relaxed);
         d.configuredDeviceId = configuredDeviceId_.load(std::memory_order_relaxed);
         d.actualFormatBits = actualFormatBits_.load(std::memory_order_relaxed);
+        if (stream_) {
+            d.streamState = static_cast<int32_t>(stream_->getState());
+            d.currentBufferFrames = stream_->getBufferSizeInFrames();
+            d.actualSampleRate = stream_->getSampleRate();
+            d.actualChannelCount = stream_->getChannelCount();
+            d.xrunSupported = stream_->isXRunCountSupported() ? 1 : 0;
+            if (d.xrunSupported) {
+                const auto xrun = stream_->getXRunCount();
+                d.xrunResult = static_cast<int32_t>(xrun.error());
+                d.xrunCount = xrun ? xrun.value() : -1;
+            }
+        }
         return d;
     }
 
