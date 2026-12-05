@@ -482,6 +482,11 @@ assert.ok(source.includes('ui.library_incremental_updates') &&
   source.includes('performance.long_tasks') && source.includes('performance.layout_stability') &&
   source.includes('ui.image_health'),
   'Full System Audit must report incremental rendering, long tasks, layout shift and image failures');
+assert.ok(source.includes('hx-audit-summary-grid') && source.includes('hx-audit-status--'),
+  'audit report should generate a visual status overview and per-check severity badges');
+assert.ok(uiCss.includes('.hx-audit-summary-grid') &&
+  uiCss.includes('.hx-audit-status--warning') && uiCss.includes('.hx-audit-status--fail'),
+  'status badges and summary counters must have distinct readable visual states');
 assert.ok(radioDirectory.includes('function renderRadioStationsPanel()') &&
   radioDirectory.includes('function refreshRadioStationsPanel()') &&
   radioDirectory.includes('id="radio-search-input"') &&
