@@ -10,8 +10,8 @@
 #library-content-list .hx-library-album-card {
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;
-    background: var(--glass-panel);
-    background: color-mix(in srgb, var(--glass-panel) var(--ui-pct, 100%), transparent);
+    background: var(--glass-panel) !important;
+    background: color-mix(in srgb, var(--glass-panel) var(--ui-pct, 100%), transparent) !important;
     transition: border-color .16s ease, background-color .16s ease, transform .16s ease;
 }
 
@@ -19,17 +19,17 @@
 #radio-stations-list .hx-radio-station-card {
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;
-    background: var(--glass-panel);
-    background: color-mix(in srgb, var(--glass-panel) var(--ui-pct, 100%), transparent);
+    background: var(--glass-panel) !important;
+    background: color-mix(in srgb, var(--glass-panel) var(--ui-pct, 100%), transparent) !important;
     transition: border-color .16s ease, background-color .16s ease;
-    content-visibility: auto;
-    contain-intrinsic-size: auto 76px;
-    min-height: 68px;
+    content-visibility: auto !important;
+    contain-intrinsic-size: auto 76px !important;
+    min-height: 68px !important;
 }
 #radio-stations-list .hx-radio-station-card.aura-card-active {
-    background: var(--glass-active);
-    background: color-mix(in srgb, var(--glass-active) var(--ui-pct, 100%), transparent);
-    border-color: var(--border-strong);
+    background: var(--glass-active) !important;
+    background: color-mix(in srgb, var(--glass-active) var(--ui-pct, 100%), transparent) !important;
+    border-color: var(--border-strong) !important;
 }
 #radio-stations-list .hx-radio-station-logo {
     width: 44px;
@@ -45,14 +45,14 @@
     object-fit: cover;
 }
 #radio-search-input {
-    min-height: 42px;
+    min-height: 42px !important;
 }
 #library-content-list .hx-library-track-card.aura-card-active,
 #library-content-list .hx-library-artist-card.aura-card-active,
 #library-content-list .hx-library-album-card.aura-card-active {
-    background: var(--glass-active);
-    background: color-mix(in srgb, var(--glass-active) var(--ui-pct, 100%), transparent);
-    border-color: var(--border-strong);
+    background: var(--glass-active) !important;
+    background: color-mix(in srgb, var(--glass-active) var(--ui-pct, 100%), transparent) !important;
+    border-color: var(--border-strong) !important;
 }
 
 #library-content-list .hx-library-subtab {
@@ -60,19 +60,19 @@
 }
 
 #library-content-list .hx-library-track-card {
-    min-height: 68px;
-    content-visibility: auto;
-    contain-intrinsic-size: auto 76px;
+    min-height: 68px !important;
+    content-visibility: auto !important;
+    contain-intrinsic-size: auto 76px !important;
 }
 
 #library-content-list .hx-library-artist-card {
-    min-height: 132px;
-    content-visibility: auto;
+    min-height: 132px !important;
+    content-visibility: auto !important;
     contain-intrinsic-size: auto 144px;
 }
 
 #library-content-list .hx-library-album-card {
-    content-visibility: auto;
+    content-visibility: auto !important;
     contain-intrinsic-size: auto 236px;
 }
 
@@ -106,15 +106,15 @@
 
 #library-search-input,
 #app-viewport input[type="search"] {
-    min-height: 42px;
-    border-color: var(--border-strong);
+    min-height: 42px !important;
+    border-color: var(--border-strong) !important;
     -webkit-appearance: none;
     appearance: none;
 }
 
 #library-search-input:focus,
 #app-viewport input[type="search"]:focus {
-    border-color: var(--accent);
+    border-color: var(--accent) !important;
     box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 20%, transparent);
 }
 
