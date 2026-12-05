@@ -15,6 +15,18 @@
     transition: border-color .16s ease, background-color .16s ease, transform .16s ease;
 }
 
+#library-content-list .hx-library-track-card.aura-card-active,
+#library-content-list .hx-library-artist-card.aura-card-active,
+#library-content-list .hx-library-album-card.aura-card-active {
+    background: var(--glass-active);
+    background: color-mix(in srgb, var(--glass-active) var(--ui-pct, 100%), transparent);
+    border-color: var(--border-strong);
+}
+
+#library-content-list .hx-library-subtab {
+    min-height: 40px;
+}
+
 #library-content-list .hx-library-track-card {
     min-height: 68px;
     content-visibility: auto;
