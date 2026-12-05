@@ -49,6 +49,7 @@ public:
         exclusiveFallbacks_.store(0); formatFallbacks_.store(0);
         bufferFrames_.store(0); bufferCapacityFrames_.store(0); framesPerBurst_.store(0);
         configuredDeviceId_.store(oboe::kUnspecified); actualFormatBits_.store(0);
+        streamLifecycleState_.store(0, std::memory_order_relaxed);
     }
     DiagnosticsSnapshot diagnostics() const {
         DiagnosticsSnapshot d;
