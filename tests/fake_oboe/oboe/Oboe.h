@@ -21,12 +21,18 @@ enum class SampleRateConversionQuality { None, Best }; enum class AudioFormat { 
 enum class Result { OK, ErrorDisconnected, ErrorUnavailable }; enum class DataCallbackResult { Continue, Stop };
 class AudioStream;
 struct AudioStreamDataCallback { virtual ~AudioStreamDataCallback() = default; virtual DataCallbackResult onAudioReady(AudioStream*, void*, int32_t) = 0; };
-struct AudioStreamErrorCallback { virtual ~AudioStreamErrorCallback() = default; virtual void onErrorAfterClose(AudioStream*, Result) {} };
+struct AudioStreamErrorCallback {
+    virtual ~AudioStreamErrorCallback() = default;
+    virtual void onErrorBeforeClose(AudioStream*, Result) {}
+    virtual void onErrorAfterClose(AudioStream*, Result) {}
+};
 
 namespace fake {   // test controls
 struct Device {
     int nativeRate = 48000;          // mixer rate when the app does not ask for one
     bool refuseInt = false;          // pretend the device cannot do I16/I32 (OboeSink must fall back to float)
+    bool failOpen = false;           // deterministic open failure for diagnostic tests
+    bool failStart = false;          // deterministic requestStart failure for diagnostic tests
     int cbFrames = 192;
     double speedup = 20.0;           // device clock vs real time
     std::mutex m; std::vector<float> out; std::vector<int> rates;   // recorded output (as float) and the rate each stream was opened at
@@ -44,6 +50,7 @@ public:
     int32_t setBufferSizeInFrames(int32_t n) { bufFrames_ = n; return n; } // fake value; OboeSink intentionally ignores result
     int32_t bufFrames_ = 0;
     Result requestStart() {
+        if (fake::dev().failStart) return Result::ErrorUnavailable;
         run_ = true;
         th_ = std::thread([this] {
             auto& d = fake::dev(); std::vector<char> buf((size_t)d.cbFrames * ch_ * 4);
@@ -60,7 +67,11 @@ public:
     }
     Result requestStop() { run_ = false; if (th_.joinable()) th_.join(); return Result::OK; }
     Result close() { requestStop(); return Result::OK; }
-    void simulateDisconnect() { requestStop(); if (err_) err_->onErrorAfterClose(this, Result::ErrorDisconnected); }   // device unplugged
+    void simulateDisconnect() {
+        if (err_) err_->onErrorBeforeClose(this, Result::ErrorDisconnected);
+        requestStop();
+        if (err_) err_->onErrorAfterClose(this, Result::ErrorDisconnected);
+    }   // device unplugged
     ~AudioStream() { requestStop(); }
     int32_t rate_ = 48000, ch_ = 2; AudioFormat fmt_ = AudioFormat::Float; SharingMode share_ = SharingMode::Shared;
     AudioStreamDataCallback* data_ = nullptr; AudioStreamErrorCallback* err_ = nullptr; std::thread th_; std::atomic<bool> run_{false};
@@ -79,7 +90,7 @@ public:
     AudioStreamBuilder* setDeviceId(int) { return this; }
     Result openStream(std::shared_ptr<AudioStream>& out) {
         auto& d = fake::dev();
-        if (d.refuseInt && fmt_ != AudioFormat::Float) return Result::ErrorUnavailable;
+        if (d.failOpen || (d.refuseInt && fmt_ != AudioFormat::Float)) return Result::ErrorUnavailable;
         auto s = std::make_shared<AudioStream>();
         s->rate_ = rate_ > 0 ? rate_ : d.nativeRate; s->ch_ = ch_; s->fmt_ = fmt_; s->share_ = share_; s->data_ = data_; s->err_ = err_;
         { std::lock_guard<std::mutex> l(d.m); d.rates.push_back(s->rate_); }
