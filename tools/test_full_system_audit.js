@@ -370,6 +370,20 @@ assert.ok(playbackService.includes('PlaybackEngine.onExternalPause = { resumeOnG
 assert.ok(playbackEngine.includes('onExternalPause?.invoke()') &&
   playbackEngine.includes('source != "audio_focus"'),
   'transport trace must distinguish user pause from focus-managed pause');
+assert.ok(playbackEngine.includes('private fun sampleNativeDiagnostics(info: IntArray)') &&
+  playbackEngine.includes('nativeDiagPollTicks % 10 != 0') &&
+  playbackEngine.includes('sampleNativeDiagnostics(info)') &&
+  playbackEngine.includes('recordAudit("oboe_hardware_xrun"'),
+  'Kotlin must independently sample Native Oboe counters from its existing playback poll');
+assert.ok(playbackEngine.includes('recordAudit("pcm_ring_underrun"') &&
+  playbackEngine.includes('recordAudit("oboe_callback_budget_overrun"') &&
+  playbackEngine.includes('recordAudit("oboe_callback_exception"') &&
+  playbackEngine.includes('recordAudit("oboe_callback_stalled"'),
+  'Kotlin poll must retain distinct PCM ring, callback, and callback-stall diagnoses');
+assert.ok(playbackEngine.includes('OBOE_HARDWARE_XRUN') &&
+  playbackEngine.includes('OBOE_CALLBACK_EXCEPTION') &&
+  playbackEngine.includes('OBOE_ERROR_AFTER_CLOSE'),
+  'Native trace must preserve event-specific diagnostic codes for copy/export');
 assert.ok(!/\+\s*\+\s*'/.test(nativeUi), 'Native volume panel must not contain invalid unary-plus concatenation');
 assert.ok(oboeSink.includes('callbackOverruns_') && oboeSink.includes('callbackExceptions_') &&
   oboeSink.includes('onErrorBeforeClose') && oboeSink.includes('onErrorAfterClose') &&
