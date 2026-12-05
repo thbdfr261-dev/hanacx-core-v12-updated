@@ -10,6 +10,39 @@
     window.addEventListener('error', function (e) { observe('error', (e && e.message || 'script error') + (e && e.filename ? ' @ ' + e.filename : '')); });
     window.addEventListener('unhandledrejection', function (e) { var r = e && e.reason; observe('unhandledrejection', r && r.message ? r.message : String(r || 'unknown')); });
   } catch (_) {}
+
+  // User-experience metrics are passive and are collected only for this WebView session.
+  var uiMetrics = {
+    startedAt: safe(function () { return performance.now(); }, 0),
+    longTaskSupported: false, longTaskCount: 0, longTaskMaxMs: 0, longTaskTotalMs: 0,
+    layoutShiftSupported: false, layoutShiftCount: 0, cumulativeLayoutShift: 0, lastLayoutShiftMs: null
+  };
+  try {
+    if (typeof PerformanceObserver !== 'undefined') {
+      var longTaskObserver = new PerformanceObserver(function (list) {
+        list.getEntries().forEach(function (entry) {
+          var duration = Number(entry.duration || 0);
+          uiMetrics.longTaskCount++;
+          uiMetrics.longTaskTotalMs += duration;
+          if (duration > uiMetrics.longTaskMaxMs) uiMetrics.longTaskMaxMs = duration;
+        });
+      });
+      longTaskObserver.observe({ entryTypes: ['longtask'] });
+      uiMetrics.longTaskSupported = true;
+      var layoutObserver = new PerformanceObserver(function (list) {
+        list.getEntries().forEach(function (entry) {
+          if (entry.hadRecentInput) return;
+          var value = Number(entry.value || 0);
+          uiMetrics.layoutShiftCount++;
+          uiMetrics.cumulativeLayoutShift += value;
+          uiMetrics.lastLayoutShiftMs = Number(entry.startTime || 0);
+        });
+      });
+      layoutObserver.observe({ type: 'layout-shift', buffered: true });
+      uiMetrics.layoutShiftSupported = true;
+    }
+  } catch (_) {}
+
   function safe(fn, fallback) { try { return fn(); } catch (_) { return fallback; } }
   function stateRef() { return safe(function () { return typeof state !== 'undefined' ? state : null; }, null); }
   function audioRef() { return safe(function () { return typeof hxAudio !== 'undefined' ? hxAudio : null; }, null); }
@@ -218,6 +251,49 @@
       'Current lang=' + (lang || 'unset') + '; supported app languages: th, en, ja.', { lang: lang });
     add('ui.library_renderer', 'Application & UI', 'Library renderer', hasFn('renderLibraryTab') ? 'PASS' : 'NOT_TESTED',
       hasFn('renderLibraryTab') ? 'Library renderer is exposed.' : 'Library renderer is not observable.');
+    var incrementalSearch = hasFn('updateLibrarySearch') && hasFn('refreshLibraryTrackUi');
+    add('ui.library_incremental_updates', 'Application & UI', 'Library incremental rendering',
+      incrementalSearch ? 'PASS' : 'WARNING',
+      incrementalSearch
+        ? 'Search and artwork/tag warm-up can update the Library result region without rebuilding the whole page.'
+        : 'Incremental Library update handlers are unavailable; full-page rendering may be used.',
+      { searchHandler: hasFn('updateLibrarySearch'), trackRefreshHandler: hasFn('refreshLibraryTrackUi'),
+        currentSearchMounted: !!el('library-search-input'), currentResultRegionMounted: !!el('library-content-list') });
+    var viewportWidth = Number(safe(function () { return window.innerWidth; }, 0));
+    var documentWidth = Number(safe(function () { return document.documentElement.scrollWidth; }, 0));
+    add('ui.horizontal_overflow', 'Application & UI', 'Horizontal viewport overflow',
+      !viewportWidth || !documentWidth ? 'NOT_TESTED' : (documentWidth > viewportWidth + 2 ? 'WARNING' : 'PASS'),
+      !viewportWidth || !documentWidth ? 'Viewport dimensions are unavailable.' :
+        (documentWidth > viewportWidth + 2 ? 'Document width=' + documentWidth + ' px exceeds viewport width=' + viewportWidth + ' px.' :
+          'No document-level horizontal overflow detected.'),
+      { viewportWidth: viewportWidth || null, documentWidth: documentWidth || null,
+        overflowPx: viewportWidth && documentWidth ? Math.max(0, documentWidth - viewportWidth) : null });
+
+    var domNodeCount = Number(safe(function () { return document.getElementsByTagName('*').length; }, 0));
+    add('ui.dom_weight', 'Application & UI', 'DOM node weight',
+      !domNodeCount ? 'NOT_TESTED' : (domNodeCount > 9000 ? 'WARNING' : 'PASS'),
+      !domNodeCount ? 'DOM node count is unavailable.' :
+        ('Current document contains ' + domNodeCount + ' element nodes' +
+          (domNodeCount > 9000 ? '; very large DOM trees can increase layout and selector cost.' : '.')),
+      { elementNodes: domNodeCount || null, viewportNodes: el('app-viewport') ?
+        Number(safe(function () { return el('app-viewport').getElementsByTagName('*').length; }, 0)) : null });
+
+    var imageElements = all('img');
+    var failedImages = imageElements.filter(function (img) {
+      return !!safe(function () { return img.complete && img.getAttribute('src') && img.naturalWidth === 0; }, false);
+    });
+    var loadingImages = imageElements.filter(function (img) {
+      return !!safe(function () { return !!img.getAttribute('src') && !img.complete; }, false);
+    });
+    add('ui.image_health', 'Application & UI', 'Image and artwork loading health',
+      failedImages.length ? 'WARNING' : (imageElements.length ? 'PASS' : 'NOT_TESTED'),
+      failedImages.length ? failedImages.length + ' image(s) have completed loading with no usable image data.' :
+        (imageElements.length ? 'Inspected ' + imageElements.length + ' images; pending lazy images=' + loadingImages.length + '.' :
+          'No image elements are present in the current document.'),
+      { inspected: imageElements.length, failed: failedImages.length, pending: loadingImages.length,
+        failedExamples: failedImages.slice(0, 12).map(function (img) {
+          return { alt: String(img.alt || '').slice(0, 100), sourcePresent: !!img.getAttribute('src') };
+        }) });
 
     // 2. Music Library
     var songs = app && Array.isArray(app.songs) ? app.songs : null;
@@ -545,6 +621,33 @@
       loadMs !== null && loadMs >= 0 ? 'PASS' : 'NOT_TESTED',
       loadMs !== null ? 'Page load event completed in ' + loadMs + ' ms.' : 'Navigation timing unavailable.',
       { loadMs: loadMs, readyState: safe(function () { return document.readyState; }, 'unknown') });
+    add('performance.long_tasks', 'Performance & Stability', 'Main-thread long tasks',
+      !uiMetrics.longTaskSupported ? 'NOT_TESTED' : (uiMetrics.longTaskCount ? 'WARNING' : 'PASS'),
+      !uiMetrics.longTaskSupported ? 'Long-task PerformanceObserver is unavailable in this WebView.' :
+        (uiMetrics.longTaskCount ? uiMetrics.longTaskCount + ' long task(s) observed; maximum=' +
+          Math.round(uiMetrics.longTaskMaxMs) + ' ms, total=' + Math.round(uiMetrics.longTaskTotalMs) + ' ms.' :
+          'No main-thread long tasks observed since the audit module loaded.'),
+      { supported: uiMetrics.longTaskSupported, count: uiMetrics.longTaskCount,
+        maxMs: Math.round(uiMetrics.longTaskMaxMs), totalMs: Math.round(uiMetrics.longTaskTotalMs) });
+    var syncPerf = safe(function () {
+      return window.hxPerf && typeof window.hxPerf.report === 'function' ? window.hxPerf.report() : null;
+    }, null);
+    var syncSlow = !!(syncPerf && Number(syncPerf.syncMaxMs || 0) > 50);
+    add('performance.dsp_ui_sync', 'Performance & Stability', 'UI-side DSP sync cost',
+      !syncPerf ? 'NOT_TESTED' : (syncSlow ? 'WARNING' : 'PASS'),
+      !syncPerf ? 'UI sync timing telemetry is unavailable.' :
+        'syncRuns=' + Number(syncPerf.syncRuns || 0) + ', average=' + Number(syncPerf.syncAvgMs || 0) +
+          ' ms, max=' + Number(syncPerf.syncMaxMs || 0) + ' ms, coalesced=' + Number(syncPerf.merged || 0) + '.',
+      syncPerf || { available: false });
+    add('performance.layout_stability', 'Performance & Stability', 'Cumulative layout shift',
+      !uiMetrics.layoutShiftSupported ? 'NOT_TESTED' :
+        (uiMetrics.cumulativeLayoutShift > 0.25 ? 'FAIL' :
+          (uiMetrics.cumulativeLayoutShift > 0.1 ? 'WARNING' : 'PASS')),
+      !uiMetrics.layoutShiftSupported ? 'Layout Shift PerformanceObserver is unavailable in this WebView.' :
+        'Cumulative layout shift=' + uiMetrics.cumulativeLayoutShift.toFixed(3) +
+          ' from ' + uiMetrics.layoutShiftCount + ' shift event(s) since the audit module loaded.',
+      { supported: uiMetrics.layoutShiftSupported, value: Number(uiMetrics.cumulativeLayoutShift.toFixed(4)),
+        events: uiMetrics.layoutShiftCount, lastShiftMs: uiMetrics.lastLayoutShiftMs });
     add('stability.runtime_errors', 'Performance & Stability', 'Observed runtime errors',
       runtimeEvents.length ? 'WARNING' : 'PASS',
       runtimeEvents.length ? runtimeEvents.length + ' uncaught error/rejection events observed since audit module loaded.' :
@@ -592,13 +695,13 @@
     var overall = counts.FAIL ? 'FAIL' : (counts.WARNING ? 'WARNING' : (counts.NOT_TESTED ? 'PARTIAL' : 'PASS'));
     var report = {
       product: 'HANAC-X Deep Audio & Full System Diagnostics',
-      schemaVersion: 3,
+      schemaVersion: 4,
       generatedAt: new Date().toISOString(),
       overall: overall,
       summary: { total: checks.length, pass: counts.PASS, warning: counts.WARNING, fail: counts.FAIL, notTested: counts.NOT_TESTED },
-      coverage: ['Application & UI', 'Music Library', 'Radio', 'Playback & Routing', 'Oboe & Native Callback',
-        'DSP & Sound Lab', 'Android Integration', 'Settings & Persistence', 'Performance & Stability',
-        'Security & Privacy', 'Build & Release'],
+      coverage: ['Application & UI', 'UI Rendering & Experience', 'Music Library', 'Radio', 'Playback & Routing',
+        'Oboe & Native Callback', 'DSP & Sound Lab', 'Android Integration', 'Settings & Persistence',
+        'Performance & Stability', 'Security & Privacy', 'Build & Release'],
       environment: {
         protocol: safe(function () { return location.protocol; }, 'unknown'),
         secureContext: safe(function () { return !!window.isSecureContext; }, false),
@@ -621,6 +724,16 @@
       },
       android: android, nativeStatus: ns, nativeTrace: nativeTrace,
       oboeDiagnostics: oboe || null,
+      uiExperience: {
+        metricsWindowMs: Math.max(0, Math.round(safe(function () { return performance.now() - uiMetrics.startedAt; }, 0))),
+        domNodes: domNodeCount || null,
+        imageCount: imageElements.length, failedImages: failedImages.length, pendingImages: loadingImages.length,
+        longTasks: { supported: uiMetrics.longTaskSupported, count: uiMetrics.longTaskCount,
+          maxMs: Math.round(uiMetrics.longTaskMaxMs), totalMs: Math.round(uiMetrics.longTaskTotalMs) },
+        layoutShift: { supported: uiMetrics.layoutShiftSupported, value: Number(uiMetrics.cumulativeLayoutShift.toFixed(4)),
+          events: uiMetrics.layoutShiftCount },
+        dspUiSync: syncPerf
+      },
       diagnostics: diagnostics,
       passiveMonitor: { enabled: monitorTimerAvailable, ticks: monitorTicks, retainedEvents: monitorEvents.length,
         recentEvents: monitorEvents.slice(-60) },
