@@ -23,7 +23,7 @@ function fixture(options) {
       exclusive: false, dac: 'test DAC', srcBits: 24, decodeBits: 24, depthTruncated: false,
       deviceLost: options.deviceLost === true, decoderAlive: options.decoderAlive === true,
       outputOpen: options.outputOpen === true, pendingSeek: options.pendingSeek === true,
-      errorCode: options.errorCode || '' }; },
+      errorCode: options.errorCode || '', oboeDiagnostics: options.oboeDiagnostics || null }; },
     auditReport: function () { return { events: options.nativeEvents || [] }; },
     systemSnapshot: function () { return system; },
     playById: options.noStableId ? undefined : function () { return false; },
@@ -35,6 +35,7 @@ function fixture(options) {
   const elements = { 'app-viewport': {} };
   const doc = {
     readyState: 'complete', visibilityState: 'visible', documentElement: { lang: 'th' },
+    addEventListener: function (name, fn) { listeners['document:' + name] = fn; },
     getElementById: function (id) { return elements[id] || null; },
     querySelectorAll: function (selector) {
       if (selector === '#main-nav button') return [
@@ -54,6 +55,7 @@ function fixture(options) {
     AURA_MEDIA_DB: { get: function () {}, put: function () {} },
     AURA_RADIO: { S: {} }, HANACX_BRIDGE: { mode: options.backendMode || 'demo', dispatch: function () {} },
     isSecureContext: true, addEventListener: function (name, fn) { listeners[name] = fn; },
+    setInterval: function (fn) { listeners.monitor = fn; return 1; },
     switchTab: function () {}, renderSettingsTab: function () {}, renderLibraryTab: function () {},
     renderRadioTab: function () {}, fetchGlobalRadioStations: function () {}, playRadioStation: function () {},
     importNativeLibrary: function () {}
@@ -79,15 +81,18 @@ function fixture(options) {
   };
   vm.createContext(context);
   vm.runInContext(source, context, { filename: 'full-system-audit.js' });
-  return { context: context, listeners: listeners, storage: storage };
+  return { context: context, listeners: listeners, storage: storage, options: options, system: system };
 }
 
 const f = fixture();
 const report = f.context.window.hxRunFullSystemAudit();
-assert.equal(report.product, 'HANAC-X Full System Intelligence Audit');
-assert.equal(report.schemaVersion, 2);
+assert.equal(report.product, 'HANAC-X Deep Audio & Full System Diagnostics');
+assert.equal(report.schemaVersion, 3);
 assert.ok(report.checks.length >= 30, 'must inspect many individual checks');
-assert.equal(report.coverage.length, 10);
+assert.equal(report.coverage.length, 11);
+assert.equal(report.passiveMonitor.enabled, true, 'passive monitor must be available for one-tap evidence collection');
+assert.equal(report.checks.find(x => x.id === 'native.oboe_callback_integrity').status, 'NOT_TESTED',
+  'inactive Native playback must not be reported as callback-tested');
 assert.equal(report.checks.find(x => x.id === 'playback.web_media').status, 'PASS');
 assert.equal(report.checks.find(x => x.id === 'playback.native_route').status, 'NOT_TESTED',
   'inactive Native output must not be reported as a tested route');
@@ -105,6 +110,33 @@ const cleanNativeRoute = fixture({ nativeMode: 'NATIVE' }).context.window.hxRunF
 assert.equal(cleanNativeRoute.checks.find(x => x.id === 'playback.native_route').status, 'PASS');
 const nativeUnderruns = fixture({ nativeMode: 'NATIVE', underruns: 3 }).context.window.hxRunFullSystemAudit();
 assert.equal(nativeUnderruns.checks.find(x => x.id === 'playback.native_route').status, 'WARNING');
+const cleanOboe = fixture({ nativeMode: 'NATIVE', outputOpen: true, decoderAlive: true,
+  oboeDiagnostics: { telemetryAvailable: true, callbacks: 120, callbackFrames: 23040,
+    callbackOverruns: 0, oversizedCallbacks: 0, invalidCallbacks: 0, callbackExceptions: 0,
+    safetySilenceFrames: 0, lastCallbackUs: 180, maxCallbackUs: 420,
+    openResult: 0, startResult: 0, openFailures: 0, exclusiveFallbacks: 0, formatFallbacks: 0,
+    bufferFrames: 768, bufferCapacityFrames: 1024, framesPerBurst: 192 } })
+  .context.window.hxRunFullSystemAudit();
+assert.equal(cleanOboe.checks.find(x => x.id === 'native.oboe_callback_integrity').status, 'PASS');
+assert.equal(cleanOboe.checks.find(x => x.id === 'native.stream_open_health').status, 'PASS');
+assert.equal(cleanOboe.checks.find(x => x.id === 'native.decoder_lifecycle').status, 'PASS');
+const brokenOboe = fixture({ nativeMode: 'NATIVE', outputOpen: true, decoderAlive: true,
+  oboeDiagnostics: { telemetryAvailable: true, callbacks: 120, callbackExceptions: 1,
+    oversizedCallbacks: 0, callbackOverruns: 0, invalidCallbacks: 0, safetySilenceFrames: 96 } })
+  .context.window.hxRunFullSystemAudit();
+assert.equal(brokenOboe.checks.find(x => x.id === 'native.oboe_callback_integrity').status, 'FAIL',
+  'caught callback exceptions must be surfaced as a Native callback failure');
+const passive = fixture({ nativeMode: 'NATIVE', outputOpen: true, decoderAlive: true,
+  oboeDiagnostics: { telemetryAvailable: true, callbacks: 50, callbackFrames: 9600,
+    callbackOverruns: 0, oversizedCallbacks: 0, invalidCallbacks: 0, callbackExceptions: 0,
+    safetySilenceFrames: 0 } });
+passive.listeners.monitor();
+passive.options.underruns = 1;
+passive.listeners.monitor();
+const passiveReport = passive.context.window.hxRunFullSystemAudit();
+assert.ok(passiveReport.passiveMonitor.recentEvents.some(x => x.code === 'PCM_RING_UNDERRUN'),
+  'passive monitor must capture counter increases without issuing transport commands');
+
 const nativeErrorAudit = fixture({ nativeMode: 'NATIVE', decoderAlive: false, outputOpen: false,
   errorCode: 'OBOE_OPEN_FAILED', nativeEvents: [
     { timeMs: 1000, event: 'decoder_error', category: 'DECODER', severity: 'ERROR',
@@ -192,6 +224,11 @@ const coverWarmup = readRepoFile('app/src/main/assets/js/features/library-cover-
 const nativeTrackPlayer = readRepoFile('app/src/main/java/com/hanacx/player/audio/NativeTrackPlayer.kt');
 const playbackEngine = readRepoFile('app/src/main/java/com/hanacx/player/audio/PlaybackEngine.kt');
 const playbackService = readRepoFile('app/src/main/java/com/hanacx/player/PlaybackService.kt');
+const nativeEngineCpp = readRepoFile('app/src/main/cpp/native_engine.cpp');
+const oboeSink = readRepoFile('include/hanacx/oboe_sink.hpp');
+const fakeOboe = readRepoFile('tests/fake_oboe/oboe/Oboe.h');
+const nativeEngineKt = readRepoFile('app/src/main/java/com/hanacx/player/audio/NativeEngine.kt');
+const crashDiagnostics = readRepoFile('app/src/main/java/com/hanacx/player/AudioCrashDiagnostics.kt');
 const radioDirectory = readRepoFile('app/src/main/assets/js/features/radio-directory.js');
 const radioRecovery = readRepoFile('app/src/main/assets/js/features/radio-stream-recovery.js');
 const webAudio = readRepoFile('app/src/main/assets/js/core/hxaudio-engine.js');
@@ -322,5 +359,22 @@ assert.ok(playbackEngine.includes('onExternalPause?.invoke()') &&
   playbackEngine.includes('source != "audio_focus"'),
   'transport trace must distinguish user pause from focus-managed pause');
 assert.ok(!/\+\s*\+\s*'/.test(nativeUi), 'Native volume panel must not contain invalid unary-plus concatenation');
+assert.ok(oboeSink.includes('callbackOverruns_') && oboeSink.includes('callbackExceptions_') &&
+  oboeSink.includes('onErrorBeforeClose') && oboeSink.includes('onErrorAfterClose'),
+  'Oboe sink must expose callback timing/safety and stream error telemetry');
+assert.ok(nativeEngineCpp.includes('constexpr int kN = 30') &&
+  nativeEngineCpp.includes('gLastOboeDiagnostics') && nativeEngineCpp.includes('callbackFrames'),
+  'JNI must preserve the original 9 status indexes and export extended Oboe diagnostics');
+assert.ok(nativeEngineKt.includes('Stable indices 0..8') || nativeEngineKt.includes('Stable indices 0..8'),
+  'Kotlin wrapper must document stable native diagnostics indexes');
+assert.ok(fakeOboe.includes('failOpen') && fakeOboe.includes('failStart') &&
+  fakeOboe.includes('onErrorBeforeClose'), 'fake Oboe must simulate open/start/disconnect failures');
+assert.ok(crashDiagnostics.includes('setDefaultUncaughtExceptionHandler') &&
+  crashDiagnostics.includes('JVM_UNCAUGHT_ONLY'), 'crash recorder must persist bounded JVM crash metadata only');
+assert.ok(mainActivity.includes('AudioCrashDiagnostics.install') &&
+  mainActivity.includes('webview_main_frame_error'), 'MainActivity must install crash recorder and observe main-frame WebView failures');
+assert.ok(source.includes('passiveMonitorTick') && source.includes('window.setInterval(passiveMonitorTick, 2500)') &&
+  source.includes('native.oboe_callback_integrity'), 'full audit must continuously monitor passive Native callback evidence');
+
 
 console.log('PASS Full System Audit: focus recovery, route fallback, seek coalescing, native lifecycle, SAF metadata and UI');
