@@ -13,6 +13,7 @@
             }, 800);
         }
 
+        let librarySearchFrame = 0;
         function getFilteredLibrarySongs(query = state.searchQuery) {
             const q = String(query || '').trim().toLowerCase();
             const songs = Array.isArray(state.songs) ? state.songs : [];
@@ -27,15 +28,23 @@
         function refreshLibraryResults() {
             const host = document.getElementById('library-content-list');
             if (!host || !state.isScanned) return false;
-            host.innerHTML = renderLibrarySubList(getFilteredLibrarySongs());
-            if (window.lucide) lucide.createIcons();
+            const filteredSongs = getFilteredLibrarySongs();
+            host.innerHTML = renderLibrarySubList(filteredSongs);
+            // Song rows use inline SVGs; only rehydrate icons for the smaller grouped/empty views.
+            if (window.lucide && host.querySelector('[data-lucide]')) lucide.createIcons();
+            const count = document.getElementById('library-result-count');
+            if (count) count.textContent = filteredSongs.length.toLocaleString() + ' เพลง';
             return true;
         }
 
         // Search updates only the result region; the input, keyboard and scroll position stay mounted.
         function updateLibrarySearch(value) {
             state.searchQuery = String(value == null ? '' : value);
-            refreshLibraryResults();
+            if (librarySearchFrame) cancelAnimationFrame(librarySearchFrame);
+            librarySearchFrame = requestAnimationFrame(() => {
+                librarySearchFrame = 0;
+                refreshLibraryResults();
+            });
         }
 
         function updateLibrarySubTab(tab) {
@@ -157,6 +166,10 @@
                     </div>
 
                     <!-- 4 Sub-Tabs -->
+                    <div class="flex items-center justify-between px-1 micro-label" style="color:var(--text-secondary)">
+                        <span id="library-result-count">${filteredSongs.length.toLocaleString()} เพลง</span>
+                        <span>LIBRARY / INDEXED</span>
+                    </div>
                     <div class="aura-card p-1 grid grid-cols-4 gap-1">
                         ${[
                             { id: 'songs', label: 'เพลง' },
@@ -171,7 +184,7 @@
                     </div>
 
                     <!-- Content List: kept mounted while search text changes -->
-                    <div id="library-content-list" aria-live="polite" aria-busy="false">
+                    <div id="library-content-list" aria-live="off" aria-busy="false">
                         ${renderLibrarySubList(filteredSongs)}
                     </div>
                 </div>
@@ -185,7 +198,7 @@
                 if (!filteredSongs.length) {
                     return `
                         <div class="aura-subsurface p-6 flex flex-col items-center text-center gap-2 hx-library-empty">
-                            <i data-lucide="search-x" class="w-6 h-6 opacity-60"></i>
+                            <svg aria-hidden="true" viewBox="0 0 24 24" class="w-6 h-6 opacity-60" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-4-4M8.5 8.5l5 5M13.5 8.5l-5 5"></path></svg>
                             <p class="text-xs font-semibold">${state.searchQuery ? 'ไม่พบเพลงที่ตรงกับคำค้นหา' : 'ยังไม่มีเพลงในคลัง'}</p>
                             <p class="micro-label" style="color:var(--text-secondary)">ลองเปลี่ยนคำค้นหา หรือเพิ่มเพลงจากโฟลเดอร์/ไฟล์ของคุณ</p>
                             ${state.searchQuery ? '<button type="button" onclick="updateLibrarySearch(\'\')" class="px-3 py-2 aura-ctrl aura-card micro-label">ล้างคำค้นหา</button>' : ''}
@@ -216,7 +229,10 @@
                                     <div class="flex items-center gap-2.5 shrink-0">
                                         <span class="tnum micro-label hidden sm:inline" style="color: var(--text-muted);">${song.duration}</span>
                                         <button onclick="playTrackByIndex(${realIdx})" class="w-8 h-8 aura-ctrl ${isCurrent ? 'aura-accent-pill' : 'aura-subsurface'} flex items-center justify-center">
-                                            <i data-lucide="${isCurrent ? 'pause' : 'play'}" class="w-3.5 h-3.5 fill-current ${isCurrent ? '' : 'ml-0.5'}"></i>
+                                            ${isCurrent
+                                                ? '<svg aria-hidden="true" viewBox="0 0 24 24" class="w-3.5 h-3.5" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"></rect><rect x="14" y="4" width="4" height="16" rx="1"></rect></svg>'
+                                                : '<svg aria-hidden="true" viewBox="0 0 24 24" class="w-3.5 h-3.5 ml-0.5" fill="currentColor"><path d="M7 4.8c0-.8.9-1.3 1.6-.9l11 7.1a1.2 1.2 0 0 1 0 2L8.6 20c-.7.4-1.6-.1-1.6-.9V4.8Z"></path></svg>'
+                                            }
                                         </button>
                                     </div>
                                 </div>
