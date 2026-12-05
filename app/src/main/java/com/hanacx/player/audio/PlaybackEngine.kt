@@ -42,17 +42,21 @@ object PlaybackEngine {
         event.contains("seek") || event.contains("transport") || event.contains("play") || event.contains("pause") -> "PLAYBACK_CONTROL"
         else -> "LIFECYCLE"
     }
-    private fun auditSeverity(event: String): String = when {
-        event.contains("error") || event.contains("failed") || event.contains("timeout") ||
-            event.contains("lost") || event.contains("crash") -> "ERROR"
-        event.contains("underrun") || event.contains("fallback") || event.contains("ignored") ||
-            event.contains("interrupted") -> "WARNING"
-        else -> "INFO"
+    private fun auditSeverity(event: String, detail: String = ""): String {
+        val value = (event + " " + detail).lowercase()
+        return when {
+            value.contains("error") || value.contains("failed") || value.contains("timeout") ||
+                value.contains("lost") || value.contains("crash") -> "ERROR"
+            value.contains("underrun") || value.contains("fallback") || value.contains("ignored") ||
+                value.contains("interrupted") -> "WARNING"
+            else -> "INFO"
+        }
     }
     private fun errorCode(message: String): String {
         val value = message.lowercase()
         return when {
-            value.contains("timeout") -> "DECODER_STOP_TIMEOUT"
+            value.contains("decoder shutdown timeout") || value.contains("timeout") -> "DECODER_STOP_TIMEOUT"
+            value.contains("decoder shutdown interrupted") -> "DECODER_STOP_INTERRUPTED"
             value.contains("output device lost") || value.contains("device disconnected") -> "OUTPUT_DEVICE_LOST"
             value.contains("cannot open audio output") -> "OBOE_OPEN_FAILED"
             value.contains("unsupported pcm") || value.contains("unsupported channel") -> "PCM_FORMAT_UNSUPPORTED"
@@ -63,7 +67,7 @@ object PlaybackEngine {
         }
     }
     @Synchronized fun recordAudit(event: String, detail: String = "") {
-        val severity = auditSeverity(event)
+        val severity = auditSeverity(event, detail)
         val item = JSONObject().put("timeMs", System.currentTimeMillis()).put("event", event)
             .put("category", auditCategory(event)).put("severity", severity)
             .put("code", if (severity == "ERROR") errorCode(detail) else "")
@@ -348,12 +352,16 @@ object PlaybackEngine {
             Thread.currentThread().interrupt()
             recordAudit("native_decoder_stop_wait", "waitMs=" + ((System.nanoTime() - waitStartedNs) / 1_000_000L) + " interrupted=true")
             lastError = "decoder shutdown interrupted"
+            recordAudit("native_decoder_stop_interrupted", lastError + " waitMs=" +
+                ((System.nanoTime() - waitStartedNs) / 1_000_000L))
             return false
         }
         val waitMs = (System.nanoTime() - waitStartedNs) / 1_000_000L
         recordAudit("native_decoder_stop_wait", "waitMs=" + waitMs + " alive=" + old.isAlive)
         if (old.isAlive) {
             lastError = "decoder shutdown timeout"
+            recordAudit("native_decoder_stop_timeout", lastError + " waitMs=" + waitMs +
+                " threadState=" + old.state.name)
             playing = false
             NativeEngine.nSetPaused(true)
             changed()
