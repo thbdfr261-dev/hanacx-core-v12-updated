@@ -147,6 +147,8 @@
   });
 
   function runAudit() {
+    // Take one final passive sample on manual audit/copy; no playback or setting command is issued.
+    safe(passiveMonitorTick);
     var checks = [], app = stateRef(), audio = audioRef();
     var native = safe(function () { return window.HanacNative || null; }, null);
     var ns = native && typeof native.status === 'function' ? safe(function () { return parse(native.status()); }, null) : null;
