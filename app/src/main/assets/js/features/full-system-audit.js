@@ -621,7 +621,16 @@
   }
   function renderReport(report) {
     var summary = el('hx-audit-summary'), list = el('hx-audit-checks'), events = el('hx-audit-events'), full = el('hx-audit-report');
+    var live = el('hx-audit-live');
     var s = report.summary;
+    if (live) {
+      var monitor = report.passiveMonitor || {};
+      live.textContent = monitor.enabled
+        ? 'AUTO MONITOR ACTIVE · samples=' + Number(monitor.ticks || 0) +
+          ' · retained events=' + Number(monitor.retainedEvents || 0) +
+          ' · samples every 2.5 s while WebView timers are active'
+        : 'AUTO MONITOR TIMER UNAVAILABLE · manual Snapshot only';
+    }
     if (summary) summary.textContent = 'ผลตรวจ ' + report.overall + ' · ผ่าน ' + s.pass + ' · เตือน ' + s.warning +
       ' · พบปัญหา ' + s.fail + ' · ยังตรวจไม่ได้ ' + s.notTested + ' · รวม ' + s.total;
     if (list) {
