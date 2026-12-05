@@ -200,22 +200,6 @@
         if (state.currentTab === 'radio') refreshRadioStationsPanel();
       };
 
-      function syncRadioFilterButtons() {
-        document.querySelectorAll('[data-radio-country]').forEach(button => {
-          const active = button.dataset.radioCountry === state.radio.country;
-          button.classList.toggle('aura-accent-pill', active);
-          button.classList.toggle('shadow-sm', active);
-          button.classList.toggle('opacity-75', !active);
-          button.setAttribute('aria-pressed', String(active));
-        });
-        document.querySelectorAll('[data-radio-genre]').forEach(button => {
-          const active = button.dataset.radioGenre === state.radio.genre;
-          button.classList.toggle('aura-accent-soft', active);
-          button.classList.toggle('aura-subsurface', !active);
-          button.classList.toggle('opacity-75', !active);
-          button.setAttribute('aria-pressed', String(active));
-        });
-      }
       window.selectRadioCountry = (code) => {
         if (state.radio.country === code) return;
         state.radio.country = code;
@@ -500,16 +484,11 @@
 
       window.renderRadioTab = () => {
         const r = state.radio;
-        const active = r.activeStation;
-        const isLivePlaying = state.isPlaying && state.sourceType === 'stream' && active;
-        const visibleStations = getVisibleRadioStations();
-        const activeCountryMeta = RADIO_COUNTRIES.find(c => c.id === r.country) || RADIO_COUNTRIES[1];
+        const isLivePlaying = state.isPlaying && state.sourceType === 'stream' && !!r.activeStation;
 
         if (!r.loading && r.stations.length === 0 && r.country !== 'FAV' && !r.error) {
           setTimeout(() => fetchGlobalRadioStations(), 10);
         }
-
-        const isActiveFav = active && r.favorites.some(f => f.url === active.url);
 
         return `
           <div class="flex flex-col gap-4">
