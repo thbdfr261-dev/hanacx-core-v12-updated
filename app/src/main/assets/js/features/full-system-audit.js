@@ -27,6 +27,28 @@
     var ns = native && typeof native.status === 'function' ? safe(function () { return parse(native.status()); }, null) : null;
     var nativeTrace = native && typeof native.auditReport === 'function' ? safe(function () { return parse(native.auditReport()); }, null) : null;
     var android = native && typeof native.systemSnapshot === 'function' ? safe(function () { return parse(native.systemSnapshot()); }, null) : null;
+    var nativeEvents = nativeTrace && Array.isArray(nativeTrace.events) ? nativeTrace.events : [];
+    function diagnosticSeverity(event) {
+      if (event && /^(ERROR|WARNING|INFO)$/.test(String(event.severity || ''))) return String(event.severity);
+      var name = String(event && event.event || '').toLowerCase();
+      if (/error|failed|timeout|lost|crash/.test(name)) return 'ERROR';
+      if (/underrun|fallback|ignored|interrupted/.test(name)) return 'WARNING';
+      return 'INFO';
+    }
+    var nativeDiagnostics = nativeEvents.filter(function (event) { return diagnosticSeverity(event) !== 'INFO'; })
+      .slice(-50).map(function (event) {
+        return { timeMs: Number(event.timeMs || 0), category: String(event.category || 'NATIVE'),
+          severity: diagnosticSeverity(event), code: String(event.code || ''),
+          event: String(event.event || 'unknown'), detail: String(event.detail || '').slice(0, 500),
+          mode: String(event.mode || ''), playing: !!event.playing, thread: String(event.thread || '') };
+      });
+    var runtimeDiagnostics = runtimeEvents.slice(-20).map(function (event) {
+      return { time: event.at, category: 'WEB_RUNTIME', severity: 'ERROR', code: event.type,
+        event: event.type, detail: event.detail };
+    });
+    var diagnostics = nativeDiagnostics.concat(runtimeDiagnostics).slice(-60);
+    var diagnosticErrors = diagnostics.filter(function (event) { return event.severity === 'ERROR'; }).length;
+    var diagnosticWarnings = diagnostics.filter(function (event) { return event.severity === 'WARNING'; }).length;
     var source = app && app.sourceType ? String(app.sourceType) : 'unknown';
     var playing = !!(app && app.isPlaying);
     var mode = ns && ns.mode ? String(ns.mode) : '';
@@ -157,6 +179,19 @@
           fallbackDetail: routeFallback ? String(routeFallback.detail || '').slice(0, 320) : '' });
     } else add('playback.native_route', 'Playback & Routing', 'Native output route integrity', 'NOT_TESTED',
       'Native decoder/output is inactive; route integrity is not sampled.');
+    add('native.error_inspector', 'Playback & Routing', 'Native error inspector',
+      !nativeTrace || !Array.isArray(nativeTrace.events) ? 'NOT_TESTED' :
+        (diagnosticErrors ? 'FAIL' : (diagnosticWarnings ? 'WARNING' : 'PASS')),
+      !nativeTrace || !Array.isArray(nativeTrace.events) ? 'Native diagnostic trace is unavailable.' :
+        ('Inspected ' + nativeEvents.length + ' native events; errors=' + diagnosticErrors +
+          ', warnings=' + diagnosticWarnings + '. This is event evidence, not proof of audible output.'),
+      { inspected: nativeEvents.length, errors: diagnosticErrors, warnings: diagnosticWarnings,
+        decoderAlive: ns && typeof ns.decoderAlive === 'boolean' ? ns.decoderAlive : null,
+        outputOpen: ns && typeof ns.outputOpen === 'boolean' ? ns.outputOpen : null,
+        pendingSeek: ns && typeof ns.pendingSeek === 'boolean' ? ns.pendingSeek : null,
+        lastError: ns && ns.error ? String(ns.error).slice(0, 240) : '',
+        lastErrorCode: ns && ns.errorCode ? String(ns.errorCode) : '' });
+
     add('playback.audible_output', 'Playback & Routing', 'Physical audible output', 'NOT_TESTED',
       'Software state cannot prove sound reaches speaker, DAC, wired output, or Bluetooth.');
 
@@ -363,6 +398,9 @@
           window.HANAC_AUDIO_DIAGNOSTICS.snapshot().slice(-30) : []; }, [])
       },
       android: android, nativeStatus: ns, nativeTrace: nativeTrace,
+      diagnostics: diagnostics,
+      diagnosticSummary: { errors: diagnosticErrors, warnings: diagnosticWarnings,
+        nativeEventsInspected: nativeEvents.length, runtimeEventsInspected: runtimeEvents.length },
       runtimeEvents: runtimeEvents.slice(-20), checks: checks,
       limitations: [
         'Read-only: no playback start/stop/seek, folder scan, permission request, network probe, setting change, or DSP change.',
@@ -402,12 +440,12 @@
       }).join('');
     }
     if (events) {
-      var trace = report.nativeTrace && Array.isArray(report.nativeTrace.events) ? report.nativeTrace.events : [];
-      var lines = trace.slice(-40).map(function (x) {
-        return new Date(Number(x.timeMs || 0)).toISOString() + ' ' + String(x.event || '') + ' ' +
-          String(x.detail || '').slice(0, 240) + ' mode=' + String(x.mode || '') + ' playing=' + String(!!x.playing);
+      var lines = (report.diagnostics || []).slice(-60).map(function (x) {
+        var at = x.time ? x.time : new Date(Number(x.timeMs || 0)).toISOString();
+        return at + ' [' + String(x.severity || 'INFO') + '] [' + String(x.category || 'NATIVE') + '] ' +
+          String(x.code || x.event || '') + ' ' + String(x.detail || '').slice(0, 300) +
+          ' mode=' + String(x.mode || '') + ' playing=' + String(!!x.playing);
       });
-      report.runtimeEvents.forEach(function (x) { lines.push(x.at + ' ' + x.type + ' ' + x.detail); });
       events.textContent = lines.length ? lines.join('\n') : 'No runtime/native events observed in this session.';
     }
     if (full) full.textContent = JSON.stringify(report, null, 2);
