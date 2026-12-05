@@ -13,6 +13,86 @@
             }, 800);
         }
 
+        function getFilteredLibrarySongs(query = state.searchQuery) {
+            const q = String(query || '').trim().toLowerCase();
+            const songs = Array.isArray(state.songs) ? state.songs : [];
+            if (!q) return songs;
+            return songs.filter(song => {
+                const fields = [song && song.title, song && song.artist, song && song.album,
+                    song && song.fileName, song && song.format];
+                return fields.some(value => String(value || '').toLowerCase().includes(q));
+            });
+        }
+
+        function refreshLibraryResults() {
+            const host = document.getElementById('library-content-list');
+            if (!host || !state.isScanned) return false;
+            host.innerHTML = renderLibrarySubList(getFilteredLibrarySongs());
+            if (window.lucide) lucide.createIcons();
+            return true;
+        }
+
+        // Search updates only the result region; the input, keyboard and scroll position stay mounted.
+        function updateLibrarySearch(value) {
+            state.searchQuery = String(value == null ? '' : value);
+            refreshLibraryResults();
+        }
+
+        function updateLibrarySubTab(tab) {
+            const allowed = ['songs', 'artists', 'albums', 'folders'];
+            if (allowed.indexOf(tab) < 0 || state.librarySubTab === tab) return;
+            state.librarySubTab = tab;
+            document.querySelectorAll('.hx-library-subtab').forEach(button => {
+                const active = button.dataset.librarySubtab === tab;
+                button.classList.toggle('aura-accent-pill', active);
+                button.classList.toggle('font-semibold', active);
+                button.classList.toggle('opacity-70', !active);
+                button.setAttribute('aria-pressed', String(active));
+            });
+            refreshLibraryResults();
+        }
+
+        // Artwork/tag warm-up can refresh one visible track without rebuilding the whole Library.
+        function refreshLibraryTrackUi(track, metadataChanged = false) {
+            if (!track || state.currentTab !== 'library' || !state.isScanned) return false;
+            if (metadataChanged && state.librarySubTab !== 'songs' && state.librarySubTab !== 'folders') {
+                return refreshLibraryResults();
+            }
+
+            const id = String(track.id);
+            const nodes = Array.from(document.querySelectorAll('#library-content-list [data-hx-track-cover-id]'))
+                .filter(node => node.dataset.hxTrackCoverId === id);
+            nodes.forEach(node => {
+                const url = getTrackArtwork(track);
+                if (!url) return;
+                let img = node.querySelector('img');
+                if (!img) {
+                    node.replaceChildren();
+                    img = document.createElement('img');
+                    img.className = 'w-full h-full object-cover';
+                    img.loading = 'lazy';
+                    img.decoding = 'async';
+                    img.referrerPolicy = 'no-referrer';
+                    img.addEventListener('error', () => { img.classList.add('hidden'); }, { once: true });
+                    node.appendChild(img);
+                }
+                const nextSrc = String(url);
+                if (img.getAttribute('src') !== nextSrc) img.src = nextSrc;
+                img.alt = 'ปกเพลง ' + String(track.title || '');
+            });
+
+            if (state.librarySubTab === 'songs') {
+                document.querySelectorAll('#library-content-list [data-hx-track-id]').forEach(row => {
+                    if (row.dataset.hxTrackId !== id) return;
+                    const title = row.querySelector('[data-hx-track-title]');
+                    const meta = row.querySelector('[data-hx-track-meta]');
+                    if (title) title.textContent = String(track.title || 'ไม่ทราบชื่อเพลง');
+                    if (meta) meta.textContent = String(track.artist || 'ไม่ทราบศิลปิน') + ' • ' + String(track.format || '');
+                });
+            }
+            return true;
+        }
+
         function renderLibraryTab() {
             if (!state.isScanned) {
                 if (state.isScanning) {
@@ -50,10 +130,7 @@
                 `;
             }
 
-            const q = state.searchQuery.toLowerCase();
-            const filteredSongs = state.songs.filter(s =>
-                s.title.toLowerCase().includes(q) || s.artist.toLowerCase().includes(q)
-            );
+            const filteredSongs = getFilteredLibrarySongs();
 
             return `
                 <div class="flex flex-col gap-4">
@@ -61,7 +138,7 @@
                     <div class="flex items-center gap-2">
                         <div class="relative flex-1">
                             <i data-lucide="search" class="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4" style="color: var(--text-muted);"></i>
-                            <input type="text" value="${state.searchQuery}" oninput="state.searchQuery = this.value; renderApp();" placeholder="ค้นหาเพลง ศิลปิน หรือไฟล์เสียง..." class="w-full aura-subsurface pl-10 pr-4 py-2.5 text-xs outline-none">
+                            <input type="search" value="${escHtml(state.searchQuery)}" oninput="updateLibrarySearch(this.value)" aria-label="ค้นหาเพลง ศิลปิน อัลบั้ม หรือชื่อไฟล์" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="ค้นหาเพลง ศิลปิน อัลบั้ม หรือไฟล์เสียง..." class="w-full aura-subsurface pl-10 pr-4 py-2.5 text-xs outline-none">
                         </div>
                         <button onclick="scanMusicFolder()" class="px-3.5 py-2.5 aura-ctrl aura-card text-xs font-medium flex items-center gap-1.5 shrink-0">
                             <i data-lucide="folder-search" class="w-4 h-4"></i>
@@ -81,27 +158,39 @@
                             { id: 'albums', label: 'อัลบั้ม' },
                             { id: 'folders', label: 'โฟลเดอร์' }
                         ].map(st => `
-                            <button onclick="state.librarySubTab = '${st.id}'; renderApp();" class="py-2 aura-ctrl micro-label font-medium transition-all ${state.librarySubTab === st.id ? 'aura-accent-pill font-semibold' : 'opacity-70 hover:opacity-100'}">
+                            <button type="button" onclick="updateLibrarySubTab('${st.id}')" data-library-subtab="${st.id}" aria-pressed="${state.librarySubTab === st.id}" class="hx-library-subtab py-2 aura-ctrl micro-label font-medium transition-all ${state.librarySubTab === st.id ? 'aura-accent-pill font-semibold' : 'opacity-70 hover:opacity-100'}">
                                 ${st.label}
                             </button>
                         `).join('')}
                     </div>
 
-                    <!-- Content List -->
-                    ${renderLibrarySubList(filteredSongs)}
+                    <!-- Content List: kept mounted while search text changes -->
+                    <div id="library-content-list" aria-live="polite" aria-busy="false">
+                        ${renderLibrarySubList(filteredSongs)}
+                    </div>
                 </div>
             `;
         }
 
         function renderLibrarySubList(filteredSongs) {
             if (state.librarySubTab === 'songs') {
+                if (!filteredSongs.length) {
+                    return `
+                        <div class="aura-subsurface p-6 flex flex-col items-center text-center gap-2 hx-library-empty">
+                            <i data-lucide="search-x" class="w-6 h-6 opacity-60"></i>
+                            <p class="text-xs font-semibold">${state.searchQuery ? 'ไม่พบเพลงที่ตรงกับคำค้นหา' : 'ยังไม่มีเพลงในคลัง'}</p>
+                            <p class="micro-label" style="color:var(--text-secondary)">ลองเปลี่ยนคำค้นหา หรือเพิ่มเพลงจากโฟลเดอร์/ไฟล์ของคุณ</p>
+                            ${state.searchQuery ? '<button type="button" onclick="updateLibrarySearch(\'\')" class="px-3 py-2 aura-ctrl aura-card micro-label">ล้างคำค้นหา</button>' : ''}
+                        </div>`;
+                }
+                const songIndex = new Map(state.songs.map((song, index) => [song, index]));
                 return `
                     <div class="flex flex-col gap-2 hx-list-grid" style="--hx-min:22rem"> ${filteredSongs.map((song, idx) => {
-                            const realIdx = state.songs.indexOf(song);
+                            const realIdx = songIndex.get(song);
                             const isCurrent = state.isPlaying && state.activeTrackIndex === realIdx && (state.sourceType === 'file' || state.sourceType === 'synth');
                             const coverUrl = getTrackArtwork(song);
                             return `
-                                <div class="${isCurrent ? 'aura-card-active' : 'aura-card'} p-3 flex items-center justify-between gap-3 transition-all hx-radio-station-card">
+                                <div data-hx-track-id="${escHtml(String(song.id))}" class="hx-library-track-card ${isCurrent ? 'aura-card-active' : 'aura-card'} p-3 flex items-center justify-between gap-3 transition-colors hx-radio-station-card">
                                     <div class="flex items-center gap-3 min-w-0 flex-1 cursor-pointer" onclick="playTrackByIndex(${realIdx})">
                                         <!-- Track Cover Art (shared by library, mini player and now-playing drawer) -->
                                         <div class="w-11 h-11 aura-subsurface flex items-center justify-center overflow-hidden shrink-0 relative">
@@ -112,8 +201,8 @@
                                         </div>
 
                                         <div class="truncate">
-                                            <h4 class="text-xs font-semibold truncate">${escHtml(song.title)}</h4>
-                                            <p class="tnum micro-label truncate" style="color: var(--text-secondary);">${escHtml(song.artist)} • ${song.format}</p>
+                                            <h4 data-hx-track-title class="text-xs font-semibold truncate">${escHtml(song.title || 'ไม่ทราบชื่อเพลง')}</h4>
+                                            <p data-hx-track-meta class="tnum micro-label truncate" style="color: var(--text-secondary);">${escHtml(song.artist || 'ไม่ทราบศิลปิน')} • ${escHtml(song.format || '')}</p>
                                         </div>
                                     </div>
 
@@ -135,7 +224,7 @@
                 filteredSongs.forEach(s => { (groups[s.artist] = groups[s.artist] || []).push(s); });
                 return `
                     <div class="grid grid-cols-2 gap-2.5 hx-card-grid"> ${Object.entries(groups).map(([artist, tracks]) => `
-                            <div onclick="playTrackByIndex(${state.songs.indexOf(tracks[0])})" class="aura-card p-4 flex flex-col items-center text-center cursor-pointer">
+                            <div onclick="playTrackByIndex(${state.songs.indexOf(tracks[0])})" class="hx-library-artist-card aura-card p-4 flex flex-col items-center text-center cursor-pointer">
                                 <div class="w-11 h-11 rounded-full aura-subsurface flex items-center justify-center mb-2.5">
                                     <i data-lucide="mic" class="w-5 h-5"></i>
                                 </div>
@@ -154,9 +243,9 @@
                     <div class="grid grid-cols-2 gap-2.5 hx-card-grid"> ${Object.entries(groups).map(([album, tracks]) => {
                             const cover = getTrackArtwork(tracks[0]);
                             return `
-                                <div onclick="playTrackByIndex(${state.songs.indexOf(tracks[0])})" class="aura-card p-3.5 flex flex-col cursor-pointer">
-                                    <div class="w-full aspect-square aura-subsurface flex items-center justify-center mb-2.5 overflow-hidden relative">
-                                        ${cover ? `<img src="${escHtml(cover)}" class="w-full h-full object-cover" onerror="this.classList.add('hidden')">` : `<i data-lucide="disc" class="w-7 h-7 opacity-60"></i>`}
+                                <div class="hx-library-album-card aura-card p-3.5 flex flex-col cursor-pointer" onclick="playTrackByIndex(${state.songs.indexOf(tracks[0])})">
+                                    <div data-hx-track-cover-id="${escHtml(String(tracks[0].id))}" class="hx-library-cover w-full aspect-square aura-subsurface flex items-center justify-center mb-2.5 overflow-hidden relative">
+                                        ${cover ? `<img src="${escHtml(cover)}" alt="ปกอัลบั้ม ${escHtml(album)}" loading="lazy" decoding="async" class="w-full h-full object-cover" onerror="this.classList.add('hidden')">` : `<i data-lucide="disc" class="w-7 h-7 opacity-60"></i>`}
                                     </div>
                                     <h4 class="text-xs font-semibold truncate">${escHtml(album)}</h4>
                                     <p class="micro-label truncate" style="color: var(--text-secondary);">${escHtml(tracks[0].artist)}</p>
