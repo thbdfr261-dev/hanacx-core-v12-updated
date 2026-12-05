@@ -176,6 +176,13 @@ int main() {
       const auto failed = info();
       CHECK(!opened && failed[21] == (int)oboe::Result::ErrorUnavailable && failed[23] > 0,
         "Oboe open failure preserved: ok=%d result=%d failures=%d", (int)opened, failed[21], failed[23]); }
+    // Start failure must be retained after the temporary Engine is discarded.
+    { dev.failStart = true;
+      const bool opened = J(nOpen)(env, nullptr, 48000, 2, 0, 0, JNI_FALSE, JNI_FALSE) == JNI_TRUE;
+      dev.failStart = false;
+      const auto failed = info();
+      CHECK(!opened && failed[22] == (int)oboe::Result::ErrorUnavailable,
+        "Oboe start failure preserved: opened=%d startResult=%d", (int)opened, failed[22]); }
     // Integer-format fallback is distinguishable from a clean Float32 open.
     { dev.refuseInt = true;
       const bool opened = J(nOpen)(env, nullptr, 48000, 2, 0, 16, JNI_FALSE, JNI_FALSE) == JNI_TRUE;
