@@ -338,13 +338,16 @@
           ', exceptions=' + Number(oboe.callbackExceptions || 0) + ', safetySilenceFrames=' + Number(oboe.safetySilenceFrames || 0) + '.'),
       oboe || { available: false });
     add('native.oboe_hardware_xruns', 'Playback & Routing', 'Oboe hardware XRun telemetry',
-      !nativeActive || !oboe || oboe.telemetryAvailable !== true || oboe.xrunSupported !== true ? 'NOT_TESTED' :
+      !nativeActive || !oboe || oboe.telemetryAvailable !== true || oboe.xrunSupported !== true ||
+        Number(oboe.xrunCount == null ? -1 : oboe.xrunCount) < 0 || Number(oboe.xrunResult || 0) !== 0 ? 'NOT_TESTED' :
         (Number(oboe.xrunCount || 0) > 0 ? 'WARNING' : 'PASS'),
       !nativeActive ? 'Native playback is not active; hardware XRun count was not sampled.' :
         (!oboe || oboe.telemetryAvailable !== true ? 'Extended Oboe telemetry is unavailable.' :
           (oboe.xrunSupported !== true ? 'This route/device does not expose Oboe XRun count.' :
-            'Hardware XRun count=' + Number(oboe.xrunCount || 0) +
-              ' (query result=' + Number(oboe.xrunResult || 0) + ').')),
+            (Number(oboe.xrunCount == null ? -1 : oboe.xrunCount) < 0 || Number(oboe.xrunResult || 0) !== 0
+              ? 'Oboe XRun query returned no usable count; result=' + Number(oboe.xrunResult || 0) + '.'
+              : 'Hardware XRun count=' + Number(oboe.xrunCount || 0) +
+                ' (query result=' + Number(oboe.xrunResult || 0) + ').'))),
       { supported: !!(oboe && oboe.xrunSupported), count: oboe ? Number(oboe.xrunCount == null ? -1 : oboe.xrunCount) : null,
         result: oboe ? Number(oboe.xrunResult || 0) : null,
         actualSampleRate: oboe ? Number(oboe.actualSampleRate || 0) : null,
