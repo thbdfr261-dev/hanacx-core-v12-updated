@@ -30,6 +30,7 @@
             const workspace = document.getElementById('hx-soundlab-workspace');
             if (!workspace) { renderApp(); return; }
             workspace.innerHTML = renderSoundLabActiveMode();
+            if (window.lucide) lucide.createIcons();
             // Draw only the visual scopes which now exist; audio/DSP nodes are not re-created.
             try { if (typeof drawSpectrumAndCurveCanvas === 'function') drawSpectrumAndCurveCanvas(); } catch (_) {}
             try { if (typeof drawGoniometerCanvas === 'function') drawGoniometerCanvas(); } catch (_) {}
