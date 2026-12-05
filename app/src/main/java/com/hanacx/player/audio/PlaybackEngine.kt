@@ -46,10 +46,27 @@ object PlaybackEngine {
         val value = (event + " " + detail).lowercase()
         return when {
             value.contains("error") || value.contains("failed") || value.contains("timeout") ||
-                value.contains("lost") || value.contains("crash") -> "ERROR"
-            value.contains("underrun") || value.contains("fallback") || value.contains("ignored") ||
-                value.contains("interrupted") -> "WARNING"
+                value.contains("lost") || value.contains("crash") || value.contains("exception") ||
+                value.contains("buffer overflow") || value.contains("callback stalled") -> "ERROR"
+            value.contains("underrun") || value.contains("xrun") || value.contains("overrun") ||
+                value.contains("safety silence") || value.contains("fallback") ||
+                value.contains("ignored") || value.contains("interrupted") -> "WARNING"
             else -> "INFO"
+        }
+    }
+    private fun auditCode(event: String, detail: String): String {
+        val value = (event + " " + detail).lowercase()
+        return when {
+            value.contains("decoder_stop_timeout") || value.contains("decoder shutdown timeout") -> "DECODER_STOP_TIMEOUT"
+            value.contains("decoder_stop_interrupted") || value.contains("decoder shutdown interrupted") -> "DECODER_STOP_INTERRUPTED"
+            value.contains("hardware_xrun") -> "OBOE_HARDWARE_XRUN"
+            value.contains("callback_budget_overrun") -> "OBOE_CALLBACK_BUDGET_OVERRUN"
+            value.contains("callback_exception") -> "OBOE_CALLBACK_EXCEPTION"
+            value.contains("callback_buffer_overflow") -> "OBOE_CALLBACK_BUFFER_OVERFLOW"
+            value.contains("callback_stalled") -> "OBOE_CALLBACK_STALLED"
+            value.contains("safety_silence") -> "OBOE_SAFETY_SILENCE"
+            value.contains("invalid_callback") -> "OBOE_INVALID_CALLBACK"
+            else -> errorCode(detail)
         }
     }
     private fun errorCode(message: String): String {
@@ -70,7 +87,7 @@ object PlaybackEngine {
         val severity = auditSeverity(event, detail)
         val item = JSONObject().put("timeMs", System.currentTimeMillis()).put("event", event)
             .put("category", auditCategory(event)).put("severity", severity)
-            .put("code", if (severity == "ERROR") errorCode(detail) else "")
+            .put("code", auditCode(event, detail))
             .put("detail", detail.take(500)).put("mode", mode.name).put("playing", playing)
             .put("thread", Thread.currentThread().name)
         if (auditEvents.size >= 160) auditEvents.removeFirst()
@@ -102,6 +119,18 @@ object PlaybackEngine {
     private val main = Handler(Looper.getMainLooper())
     private var player: NativeTrackPlayer? = null
     private var durationMs = 0L
+    // Native monitoring runs from the existing Kotlin playback poll, not a WebView timer.
+    private var nativeDiagPollTicks = 0
+    private var diagLastCallbacks = -1
+    private var diagLastRingUnderruns = -1
+    private var diagLastHardwareXruns = -1
+    private var diagLastCallbackOverruns = -1
+    private var diagLastOversizedCallbacks = -1
+    private var diagLastCallbackExceptions = -1
+    private var diagLastInvalidCallbacks = -1
+    private var diagLastSafetySilenceFrames = -1
+    private var diagCallbackStallSamples = 0
+    private var diagCallbackStallReported = false
     private var wantBitPerfect = false
     private var lastError = ""
     private var dacName = ""
@@ -136,6 +165,76 @@ object PlaybackEngine {
     private fun cancelPendingNativeSeekLocked() {
         main.removeCallbacks(nativeSeekCommit)
         pendingNativeSeekMs = null
+    }
+    @Synchronized
+    private fun resetNativeDiagnosticsSampler() {
+        nativeDiagPollTicks = 0
+        diagLastCallbacks = -1
+        diagLastRingUnderruns = -1
+        diagLastHardwareXruns = -1
+        diagLastCallbackOverruns = -1
+        diagLastOversizedCallbacks = -1
+        diagLastCallbackExceptions = -1
+        diagLastInvalidCallbacks = -1
+        diagLastSafetySilenceFrames = -1
+        diagCallbackStallSamples = 0
+        diagCallbackStallReported = false
+    }
+
+    /** Sample cumulative Oboe counters from the existing Kotlin poll; metadata only, no PCM. */
+    private fun sampleNativeDiagnostics(info: IntArray) {
+        if (info.size < 37) return
+        nativeDiagPollTicks++
+        if (nativeDiagPollTicks % 10 != 0) return // existing poll is 250 ms: sample roughly every 2.5 s
+
+        fun reportDelta(index: Int, previous: Int, event: String, label: String, severity: String = "WARNING"): Int {
+            val current = info[index]
+            if (previous >= 0 && current > previous) {
+                recordAudit(event, label + " increased by " + (current - previous) + " (total=" + current + ")")
+            }
+            return current
+        }
+
+        diagLastRingUnderruns = reportDelta(4, diagLastRingUnderruns,
+            "pcm_ring_underrun", "PCM ring underruns")
+        diagLastCallbackOverruns = reportDelta(11, diagLastCallbackOverruns,
+            "oboe_callback_budget_overrun", "Oboe callback budget overruns")
+        diagLastOversizedCallbacks = reportDelta(12, diagLastOversizedCallbacks,
+            "oboe_callback_buffer_overflow", "Oboe oversized callbacks", "ERROR")
+        diagLastCallbackExceptions = reportDelta(14, diagLastCallbackExceptions,
+            "oboe_callback_exception", "Oboe callback exceptions", "ERROR")
+        diagLastInvalidCallbacks = reportDelta(13, diagLastInvalidCallbacks,
+            "oboe_invalid_callback", "Invalid Oboe callback arguments")
+        diagLastSafetySilenceFrames = reportDelta(15, diagLastSafetySilenceFrames,
+            "oboe_safety_silence", "Oboe safety-silence frames")
+
+        val xrunSupported = info[32] == 1
+        val xrunCount = info[30]
+        if (xrunSupported && info[31] == 0 && xrunCount >= 0 &&
+            diagLastHardwareXruns >= 0 && xrunCount > diagLastHardwareXruns) {
+            recordAudit("oboe_hardware_xrun",
+                "Hardware XRun count increased by " + (xrunCount - diagLastHardwareXruns) + " (total=" + xrunCount + ")")
+        }
+        if (xrunSupported && info[31] == 0 && xrunCount >= 0) diagLastHardwareXruns = xrunCount
+        else diagLastHardwareXruns = -1
+
+        val callbacks = info[9]
+        if (playing && diagLastCallbacks >= 0 && callbacks == diagLastCallbacks) {
+            diagCallbackStallSamples++
+            if (diagCallbackStallSamples >= 3 && !diagCallbackStallReported) {
+                diagCallbackStallReported = true
+                recordAudit("oboe_callback_stalled",
+                    "Native playback is active but the Oboe callback counter did not advance for three diagnostic samples")
+            }
+        } else {
+            diagCallbackStallSamples = 0
+            diagCallbackStallReported = false
+        }
+        diagLastCallbacks = callbacks
+
+        if (info[20] != 0) {
+            recordAudit("oboe_stream_error_after_close", "Oboe error result=" + info[20])
+        }
     }
 
     fun init(ctx: Context) { if (!::app.isInitialized) app = ctx.applicationContext }
@@ -180,6 +279,7 @@ object PlaybackEngine {
         }
         // Do not pause the page facade here: native-ui.js maps its pause() back to this same native player.
         mode = Mode.NATIVE;
+        resetNativeDiagnosticsSampler()
         recordAudit("native_mode_entered"); playing = true; endedSent = false; lastError = ""; durationMs = 0
         currentUri = uri; gaplessCount = 0; nextTitle = ""; nextArtist = ""; lostSeen = false
         srcBits = 0; decodeBits = 0; lossless = false; depthTruncated = false
@@ -454,7 +554,9 @@ object PlaybackEngine {
         override fun run() {
             val p = player
             if (mode == Mode.NATIVE && p != null) {
-                if (!lostSeen && NativeEngine.nInfo()[6] == 1) {          // do NOT auto-reopen: after an unplug that would blast the phone speaker
+                val info = NativeEngine.nInfo()
+                sampleNativeDiagnostics(info)
+                if (!lostSeen && info.getOrElse(6) { 0 } == 1) { // do NOT auto-reopen: after an unplug that would blast the phone speaker
                     lostSeen = true; lostPosMs = positionMs(); playing = false; lastError = "output device lost"
                     recordAudit("native_output_device_lost", "positionMs=" + lostPosMs)
                     NativeEngine.nSetPaused(true); changed()
