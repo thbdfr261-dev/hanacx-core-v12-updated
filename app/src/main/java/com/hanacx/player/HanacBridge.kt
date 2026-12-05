@@ -79,6 +79,7 @@ class HanacBridge(private val ctx: Context, private val host: Host) {
                     processExitHistory.put(JSONObject()
                         .put("reason", exit.reason).put("reasonName", reasonName)
                         .put("status", exit.status).put("timestampMs", exit.timestamp)
+                        .put("description", (exit.description ?: "").take(300))
                         .put("processName", exit.processName.take(120))
                         .put("importance", exit.importance)
                         .put("pssKb", exit.pss).put("rssKb", exit.rss)
