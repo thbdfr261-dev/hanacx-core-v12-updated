@@ -488,7 +488,7 @@ object PlaybackEngine {
                 .put("framesPerBurst", i.getOrElse(28) { 0 }).put("actualFormatBits", i.getOrElse(29) { 0 })
                 .put("xrunCount", i.getOrElse(30) { -1 }).put("xrunResult", i.getOrElse(31) { 0 })
                 .put("xrunSupported", i.getOrElse(32) { 0 } == 1)
-                .put("streamStateCode", i.getOrElse(33) { 0 })
+                .put("streamLifecycleStateCode", i.getOrElse(33) { 0 })
                 .put("currentBufferFrames", i.getOrElse(34) { 0 })
                 .put("actualSampleRate", i.getOrElse(35) { 0 })
                 .put("actualChannelCount", i.getOrElse(36) { 0 })
