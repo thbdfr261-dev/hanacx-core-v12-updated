@@ -421,6 +421,10 @@ assert.ok(mainActivity.includes('AudioCrashDiagnostics.install') &&
 assert.ok(source.includes('passiveMonitorTick') && source.includes('window.setInterval(passiveMonitorTick, 2500)') &&
   source.includes('native.oboe_callback_integrity') && source.includes('OBOE_HARDWARE_XRUN') &&
   source.includes('native.oboe_hardware_xruns'), 'full audit must continuously monitor passive Native callback evidence');
+assert.ok(source.includes("stability.process_exit_history") &&
+  source.includes("android.processExitHistoryAvailable") &&
+  source.includes("NATIVE_CRASH"),
+  'full audit must inspect Android historical native crash and ANR exit records');
 
 
 console.log('PASS Full System Audit: focus recovery, route fallback, seek coalescing, native lifecycle, SAF metadata and UI');
