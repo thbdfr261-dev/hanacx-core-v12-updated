@@ -419,7 +419,9 @@
       }
 
       function renderRadioStationsContent(r, active, visibleStations, activeCountryMeta) {
-        if (r.loading) {
+        // Keep usable results on screen while refreshing. A full-screen spinner is
+        // shown only when there is no matching content to preserve.
+        if (r.loading && !visibleStations.length) {
           return `
             <div class="aura-card p-10 flex flex-col items-center justify-center text-center gap-2.5" role="status" aria-live="polite">
               <svg viewBox="0 0 24 24" class="w-6 h-6 animate-spin" fill="none" stroke="var(--accent)" stroke-width="2" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9"></path></svg>
@@ -427,6 +429,11 @@
               <p class="tnum micro-label" style="color: var(--text-secondary);">กำลังโหลดรายชื่อสถานี</p>
             </div>`;
         }
+        const refreshStatus = r.loading ? `
+          <div class="px-3 py-2 aura-subsurface flex items-center gap-2 micro-label" role="status" aria-live="polite">
+            <svg viewBox="0 0 24 24" class="w-3.5 h-3.5 animate-spin shrink-0" fill="none" stroke="var(--accent)" stroke-width="2" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9"></path></svg>
+            <span>กำลังอัปเดตรายชื่อ — ยังเลือกฟังสถานีที่แสดงอยู่ได้</span>
+          </div>` : '';
         if (!visibleStations.length) {
           return `
             <div class="aura-card p-8 flex flex-col items-center justify-center text-center gap-2">
@@ -438,6 +445,7 @@
             </div>`;
         }
         return `
+          ${refreshStatus}
           <div class="flex flex-col gap-2 hx-list-grid" style="--hx-min:22rem">
             ${visibleStations.map((st, idx) => {
               const isCurrent = state.sourceType === 'stream' && active?.url === st.url;
@@ -480,6 +488,7 @@
       function refreshRadioStationsPanel() {
         const host = document.getElementById('radio-stations-list');
         if (!host || state.currentTab !== 'radio') return false;
+        host.setAttribute('aria-busy', String(!!state.radio.loading));
         host.innerHTML = renderRadioStationsPanel();
         return true;
       }
