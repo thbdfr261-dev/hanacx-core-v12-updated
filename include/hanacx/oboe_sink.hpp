@@ -13,6 +13,8 @@
 #include <oboe/Oboe.h>
 #include <algorithm>
 #include <atomic>
+#include <chrono>
+#include <cstdint>
 #include <cmath>
 #include <cstring>
 #include <functional>
@@ -25,6 +27,54 @@ namespace hanacx {
 
 class OboeSink : public oboe::AudioStreamDataCallback, public oboe::AudioStreamErrorCallback {
 public:
+    // A bounded, allocation-free snapshot of callback/stream diagnostics. Read from a control thread.
+    struct DiagnosticsSnapshot {
+        uint64_t callbacks = 0, callbackFrames = 0, callbackOverruns = 0;
+        uint64_t oversizedCallbacks = 0, invalidCallbacks = 0, callbackExceptions = 0, safetySilenceFrames = 0;
+        int64_t lastCallbackUs = 0, maxCallbackUs = 0;
+        int32_t lastCallbackFrames = 0, errorBeforeClose = 0, errorAfterClose = 0;
+        int32_t openResult = 0, startResult = 0, openFailures = 0;
+        int32_t exclusiveFallbacks = 0, formatFallbacks = 0;
+        int32_t bufferFrames = 0, bufferCapacityFrames = 0, framesPerBurst = 0;
+        int32_t configuredDeviceId = oboe::kUnspecified, actualFormatBits = 0;
+    };
+    void resetDiagnostics() {
+        callbacks_.store(0); callbackFrames_.store(0); callbackOverruns_.store(0);
+        oversizedCallbacks_.store(0); invalidCallbacks_.store(0); callbackExceptions_.store(0);
+        safetySilenceFrames_.store(0); lastCallbackUs_.store(0); maxCallbackUs_.store(0);
+        lastCallbackFrames_.store(0); errorBeforeClose_.store(0); errorAfterClose_.store(0);
+        openResult_.store(0); startResult_.store(0); openFailures_.store(0);
+        exclusiveFallbacks_.store(0); formatFallbacks_.store(0);
+        bufferFrames_.store(0); bufferCapacityFrames_.store(0); framesPerBurst_.store(0);
+        configuredDeviceId_.store(oboe::kUnspecified); actualFormatBits_.store(0);
+    }
+    DiagnosticsSnapshot diagnostics() const {
+        DiagnosticsSnapshot d;
+        d.callbacks = callbacks_.load(std::memory_order_relaxed);
+        d.callbackFrames = callbackFrames_.load(std::memory_order_relaxed);
+        d.callbackOverruns = callbackOverruns_.load(std::memory_order_relaxed);
+        d.oversizedCallbacks = oversizedCallbacks_.load(std::memory_order_relaxed);
+        d.invalidCallbacks = invalidCallbacks_.load(std::memory_order_relaxed);
+        d.callbackExceptions = callbackExceptions_.load(std::memory_order_relaxed);
+        d.safetySilenceFrames = safetySilenceFrames_.load(std::memory_order_relaxed);
+        d.lastCallbackUs = lastCallbackUs_.load(std::memory_order_relaxed);
+        d.maxCallbackUs = maxCallbackUs_.load(std::memory_order_relaxed);
+        d.lastCallbackFrames = lastCallbackFrames_.load(std::memory_order_relaxed);
+        d.errorBeforeClose = errorBeforeClose_.load(std::memory_order_relaxed);
+        d.errorAfterClose = errorAfterClose_.load(std::memory_order_relaxed);
+        d.openResult = openResult_.load(std::memory_order_relaxed);
+        d.startResult = startResult_.load(std::memory_order_relaxed);
+        d.openFailures = openFailures_.load(std::memory_order_relaxed);
+        d.exclusiveFallbacks = exclusiveFallbacks_.load(std::memory_order_relaxed);
+        d.formatFallbacks = formatFallbacks_.load(std::memory_order_relaxed);
+        d.bufferFrames = bufferFrames_.load(std::memory_order_relaxed);
+        d.bufferCapacityFrames = bufferCapacityFrames_.load(std::memory_order_relaxed);
+        d.framesPerBurst = framesPerBurst_.load(std::memory_order_relaxed);
+        d.configuredDeviceId = configuredDeviceId_.load(std::memory_order_relaxed);
+        d.actualFormatBits = actualFormatBits_.load(std::memory_order_relaxed);
+        return d;
+    }
+
     // render(): fill `frames` interleaved float frames (your decoder/DSP chain). Must be real-time safe.
     using Render = std::function<void(float* out, int frames, int channels)>;
 
@@ -56,16 +106,34 @@ public:
          ->setDataCallback(this)->setErrorCallback(this);
         if (cfg.rate > 0) b.setSampleRate(cfg.rate);            // rate <= 0: leave unspecified = the device's native mixer rate
         if (cfg.deviceId != oboe::kUnspecified) b.setDeviceId(cfg.deviceId);
+        configuredDeviceId_.store(cfg.deviceId, std::memory_order_relaxed);
         auto res = b.openStream(stream_);
-        if (res != oboe::Result::OK && cfg.exclusive) { Config c2 = cfg_; c2.exclusive = false; return open(c2, render_); }
-        if (res != oboe::Result::OK && cfg.intBits != 0) { Config c2 = cfg_; c2.intBits = 0; return open(c2, render_); }  // device refused int format -> float
+        if (res != oboe::Result::OK) {
+            openResult_.store(static_cast<int32_t>(res), std::memory_order_relaxed);
+            openFailures_.fetch_add(1, std::memory_order_relaxed);
+        }
+        if (res != oboe::Result::OK && cfg.exclusive) {
+            exclusiveFallbacks_.fetch_add(1, std::memory_order_relaxed);
+            Config c2 = cfg_; c2.exclusive = false; return open(c2, render_);
+        }
+        if (res != oboe::Result::OK && cfg.intBits != 0) {
+            formatFallbacks_.fetch_add(1, std::memory_order_relaxed);
+            Config c2 = cfg_; c2.intBits = 0; return open(c2, render_);
+        }  // device refused int format -> float
         if (res != oboe::Result::OK) return false;
+        openResult_.store(static_cast<int32_t>(oboe::Result::OK), std::memory_order_relaxed);
         // Shared/mixer playback is music, not an instrument: four bursts give DSP and scheduler jitter more headroom.
         // Keep exclusive streams unchanged to preserve their low-latency route.
         if (stream_->getSharingMode() != oboe::SharingMode::Exclusive) {
             const int32_t burst = stream_->getFramesPerBurst();
-            if (burst > 0) stream_->setBufferSizeInFrames(std::min(stream_->getBufferCapacityInFrames(), burst * 4));
+            if (burst > 0) {
+                const int32_t requested = std::min(stream_->getBufferCapacityInFrames(), burst * 4);
+                bufferFrames_.store(stream_->setBufferSizeInFrames(requested), std::memory_order_relaxed);
+            }
         }
+        bufferCapacityFrames_.store(stream_->getBufferCapacityInFrames(), std::memory_order_relaxed);
+        framesPerBurst_.store(stream_->getFramesPerBurst(), std::memory_order_relaxed);
+        actualFormatBits_.store(actualIntBits(), std::memory_order_relaxed);
         limiter_.prepare(stream_->getSampleRate(), stream_->getChannelCount(), cfg.ceilingDb);
         limCeilReq_.store(cfg.ceilingDb, std::memory_order_relaxed); limCeilApplied_ = cfg.ceilingDb;
         dither_.prepare(stream_->getSampleRate(), stream_->getChannelCount(), (dsp::DitherMode)cfg.ditherMode);
@@ -73,7 +141,12 @@ public:
         scratch_.assign((size_t)std::max(stream_->getBufferCapacityInFrames(), 4096) * stream_->getChannelCount(), 0.f);
         return true;
     }
-    bool start() { return stream_ && stream_->requestStart() == oboe::Result::OK; }
+    bool start() {
+        if (!stream_) return false;
+        const auto result = stream_->requestStart();
+        startResult_.store(static_cast<int32_t>(result), std::memory_order_relaxed);
+        return result == oboe::Result::OK;
+    }
     void stop()  { if (stream_) { stream_->requestStop(); stream_->close(); stream_.reset(); } }
     // What the user actually gets (feed this to the "Bit-perfect / Resampled" badge). Control thread only.
     int actualRate() const { return stream_ ? stream_->getSampleRate() : 0; }
@@ -97,19 +170,38 @@ public:
     void setLostHandler(std::function<void()> h) { lostHandler_ = std::move(h); }
 
     oboe::DataCallbackResult onAudioReady(oboe::AudioStream* s, void* data, int32_t frames) override {
-        const int ch = s->getChannelCount();
-        if (frames <= 0 || ch <= 0 || data == nullptr) return oboe::DataCallbackResult::Continue;
+        const auto started = std::chrono::steady_clock::now();
+        callbacks_.fetch_add(1, std::memory_order_relaxed);
+        if (frames > 0) callbackFrames_.fetch_add(static_cast<uint64_t>(frames), std::memory_order_relaxed);
+        lastCallbackFrames_.store(frames, std::memory_order_relaxed);
+        const int ch = s ? s->getChannelCount() : 0;
+        if (frames <= 0 || ch <= 0 || data == nullptr) {
+            invalidCallbacks_.fetch_add(1, std::memory_order_relaxed);
+            finishCallbackTiming(started, frames, s ? s->getSampleRate() : 0);
+            return oboe::DataCallbackResult::Continue;
+        }
         const size_t n = (size_t)frames * (size_t)ch;
         if (n > scratch_.size()) {
             // Never grow a vector on Oboe's real-time thread. A callback larger than the
             // stream's advertised capacity is an exceptional device/driver condition: emit
-            // format-correct silence and let the next callback retry without corrupting PCM.
+            // format-correct silence and retain evidence for the next audit.
             const size_t bytesPerSample = cfg_.intBits == 0 ? sizeof(float)
                 : (cfg_.intBits == 16 ? sizeof(int16_t) : sizeof(int32_t));
             std::memset(data, 0, n * bytesPerSample);
+            oversizedCallbacks_.fetch_add(1, std::memory_order_relaxed);
+            safetySilenceFrames_.fetch_add(static_cast<uint64_t>(frames), std::memory_order_relaxed);
+            finishCallbackTiming(started, frames, s->getSampleRate());
             return oboe::DataCallbackResult::Continue;
         }
-        render_(scratch_.data(), frames, ch);
+        try {
+            render_(scratch_.data(), frames, ch);
+        } catch (...) {
+            // Do not let a C++ exception cross the Oboe callback boundary. Output silence for
+            // this callback and surface the exceptional condition in the next diagnostics read.
+            callbackExceptions_.fetch_add(1, std::memory_order_relaxed);
+            safetySilenceFrames_.fetch_add(static_cast<uint64_t>(frames), std::memory_order_relaxed);
+            std::fill_n(scratch_.data(), n, 0.0f);
+        }
         if (cfg_.limiter) {
             const float want = limCeilReq_.load(std::memory_order_relaxed);
             if (want != limCeilApplied_) { limiter_.setCeilingDb(want); limCeilApplied_ = want; }
@@ -125,14 +217,30 @@ public:
         if (cfg_.intBits == 0) { std::copy_n(scratch_.data(), n, (float*)data); }
         else if (cfg_.intBits == 16) { auto* o = (int16_t*)data; for (size_t i = 0; i < n; ++i) o[i] = (int16_t)quant(scratch_[i], (int)(i % (size_t)ch), 16); }
         else { auto* o = (int32_t*)data; for (size_t i = 0; i < n; ++i) o[i] = quant(scratch_[i], (int)(i % (size_t)ch), 24) * 256; }  // 24-bit left-justified in I32
+        finishCallbackTiming(started, frames, s->getSampleRate());
         return oboe::DataCallbackResult::Continue;
     }
-    void onErrorAfterClose(oboe::AudioStream*, oboe::Result) override {
+    void onErrorBeforeClose(oboe::AudioStream*, oboe::Result error) override {
+        errorBeforeClose_.store(static_cast<int32_t>(error), std::memory_order_release);
+    }
+    void onErrorAfterClose(oboe::AudioStream*, oboe::Result error) override {
+        errorAfterClose_.store(static_cast<int32_t>(error), std::memory_order_release);
         lost_.store(true, std::memory_order_release);              // no stream_ access here: the control thread owns it
         if (lostHandler_) lostHandler_();
     }
 
 private:
+    void finishCallbackTiming(std::chrono::steady_clock::time_point started, int32_t frames, int32_t rate) {
+        const auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now() - started).count();
+        lastCallbackUs_.store(elapsed, std::memory_order_relaxed);
+        int64_t seen = maxCallbackUs_.load(std::memory_order_relaxed);
+        while (elapsed > seen && !maxCallbackUs_.compare_exchange_weak(seen, elapsed, std::memory_order_relaxed)) {}
+        if (frames > 0 && rate > 0) {
+            const int64_t budgetUs = (static_cast<int64_t>(frames) * 1000000LL) / rate;
+            if (elapsed > budgetUs) callbackOverruns_.fetch_add(1, std::memory_order_relaxed);
+        }
+    }
     int32_t quant(float x, int ch, int bits) {
         if (cfg_.dither) return dither_.quantize(x, ch, bits);
         if (!std::isfinite(x)) return 0;
@@ -146,6 +254,14 @@ private:
     TruePeakLimiter limiter_; dsp::NoiseShapedDither dither_; std::atomic<int> ditherMode_{0}; int appliedMode_ = 0; std::vector<float> scratch_;
     std::atomic<float> limCeilReq_{-1.0f}; float limCeilApplied_ = -1.0f;
     std::atomic<bool> lost_{false}; std::function<void()> lostHandler_;
+    std::atomic<uint64_t> callbacks_{0}, callbackFrames_{0}, callbackOverruns_{0};
+    std::atomic<uint64_t> oversizedCallbacks_{0}, invalidCallbacks_{0}, callbackExceptions_{0}, safetySilenceFrames_{0};
+    std::atomic<int64_t> lastCallbackUs_{0}, maxCallbackUs_{0};
+    std::atomic<int32_t> lastCallbackFrames_{0}, errorBeforeClose_{0}, errorAfterClose_{0};
+    std::atomic<int32_t> openResult_{0}, startResult_{0}, openFailures_{0};
+    std::atomic<int32_t> exclusiveFallbacks_{0}, formatFallbacks_{0};
+    std::atomic<int32_t> bufferFrames_{0}, bufferCapacityFrames_{0}, framesPerBurst_{0};
+    std::atomic<int32_t> configuredDeviceId_{oboe::kUnspecified}, actualFormatBits_{0};
 };
 
 } // namespace hanacx
