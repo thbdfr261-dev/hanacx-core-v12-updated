@@ -249,7 +249,6 @@ const irLoader = readRepoFile('app/src/main/assets/js/audio/impulse-response-loa
 const mainActivity = readRepoFile('app/src/main/java/com/hanacx/player/MainActivity.kt');
 const coverWarmup = readRepoFile('app/src/main/assets/js/features/library-cover-warmup.js');
 const nativeTrackPlayer = readRepoFile('app/src/main/java/com/hanacx/player/audio/NativeTrackPlayer.kt');
-const playbackEngine = readRepoFile('app/src/main/java/com/hanacx/player/audio/PlaybackEngine.kt');
 const playbackService = readRepoFile('app/src/main/java/com/hanacx/player/PlaybackService.kt');
 const nativeEngineCpp = readRepoFile('app/src/main/cpp/native_engine.cpp');
 const oboeSink = readRepoFile('include/hanacx/oboe_sink.hpp');
