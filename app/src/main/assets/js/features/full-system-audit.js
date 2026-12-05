@@ -259,6 +259,21 @@
         : 'Incremental Library update handlers are unavailable; full-page rendering may be used.',
       { searchHandler: hasFn('updateLibrarySearch'), trackRefreshHandler: hasFn('refreshLibraryTrackUi'),
         currentSearchMounted: !!el('library-search-input'), currentResultRegionMounted: !!el('library-content-list') });
+    var radioIncremental = hasFn('onRadioSearchInput');
+    add('ui.radio_incremental_search', 'Application & UI', 'Radio incremental search',
+      radioIncremental ? 'PASS' : 'WARNING',
+      radioIncremental
+        ? 'Radio search updates the station-results region while the search field remains mounted.'
+        : 'Radio incremental search handler is unavailable; whole-tab redraw may interrupt keyboard focus.',
+      { searchHandler: radioIncremental, searchMounted: !!el('radio-search-input'),
+        stationResultsMounted: !!el('radio-stations-list') });
+    var soundLabScoped = hasFn('updateSoundLabMode');
+    add('ui.soundlab_scoped_modes', 'Application & UI', 'Sound Lab scoped mode switching',
+      soundLabScoped ? 'PASS' : 'WARNING',
+      soundLabScoped
+        ? 'Sound Lab mode changes are handled by a dedicated workspace updater rather than a full application redraw.'
+        : 'Scoped Sound Lab mode handler is unavailable; switching modes may rebuild the full viewport.',
+      { modeHandler: soundLabScoped, workspaceMounted: !!el('hx-soundlab-workspace') });
     var viewportWidth = Number(safe(function () { return window.innerWidth; }, 0));
     var documentWidth = Number(safe(function () { return document.documentElement.scrollWidth; }, 0));
     add('ui.horizontal_overflow', 'Application & UI', 'Horizontal viewport overflow',
