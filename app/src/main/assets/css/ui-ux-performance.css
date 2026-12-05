@@ -138,6 +138,15 @@
                 opacity .16s ease, transform .16s ease !important;
 }
 
+/* Lab and Radio filter chips animate only visual state, never layout geometry. */
+.hx-soundlab-mode-btn,
+.hx-radio-country-btn,
+.hx-radio-genre-btn {
+    transition: color .16s ease, background-color .16s ease, border-color .16s ease,
+                opacity .16s ease, box-shadow .16s ease !important;
+}
+
+
 @media (max-width: 640px) {
     #library-content-list .hx-library-track-card {
         padding: 10px;
