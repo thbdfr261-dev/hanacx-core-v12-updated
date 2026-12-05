@@ -346,19 +346,24 @@
         actualChannelCount: oboe ? Number(oboe.actualChannelCount || 0) : null,
         streamStateCode: oboe ? Number(oboe.streamStateCode || 0) : null,
         currentBufferFrames: oboe ? Number(oboe.currentBufferFrames || 0) : null });
+    var oboeStartFailure = !!(oboe && (Number(oboe.openResult || 0) !== 0 ||
+      Number(oboe.startResult || 0) !== 0 || Number(oboe.errorAfterClose || 0) !== 0));
+    var oboeStreamLostDuringPlay = !!(ns && ns.playing && ns.outputOpen !== true && oboe &&
+      Number(oboe.callbacks || 0) > 0);
+    var oboeFallbacks = oboe ? Number(oboe.exclusiveFallbacks || 0) +
+      Number(oboe.formatFallbacks || 0) : 0;
     add('native.stream_open_health', 'Playback & Routing', 'Oboe stream open/start health',
       mode !== 'NATIVE' || !oboe || oboe.telemetryAvailable !== true ? 'NOT_TESTED' :
-        ((ns.playing && ns.outputOpen !== true) ||
-          (Number(oboe.openResult || 0) !== 0 && ns.outputOpen !== true) ||
-          (Number(oboe.startResult || 0) !== 0 && ns.outputOpen !== true) ? 'FAIL' :
-          (Number(oboe.exclusiveFallbacks || 0) + Number(oboe.formatFallbacks || 0) > 0 ? 'WARNING' :
-            (ns.outputOpen ? 'PASS' : 'NOT_TESTED'))),
+        (oboeStartFailure || oboeStreamLostDuringPlay ? 'FAIL' :
+          (oboeFallbacks > 0 ? 'WARNING' : (ns.outputOpen ? 'PASS' : 'NOT_TESTED'))),
       mode !== 'NATIVE' ? 'Native output is not selected.' :
         (!oboe || oboe.telemetryAvailable !== true ? 'Extended Oboe open/start diagnostics are unavailable.' :
           'openResult=' + Number(oboe.openResult || 0) + ', startResult=' + Number(oboe.startResult || 0) +
-          ', outputOpen=' + !!ns.outputOpen + ', exclusiveFallbacks=' + Number(oboe.exclusiveFallbacks || 0) +
+          ', outputOpen=' + !!ns.outputOpen + ', callbacks=' + Number(oboe.callbacks || 0) +
+          ', exclusiveFallbacks=' + Number(oboe.exclusiveFallbacks || 0) +
           ', formatFallbacks=' + Number(oboe.formatFallbacks || 0) + '.'),
-      oboe || { available: false });
+      { telemetry: oboe || { available: false }, startupPending: !ns.outputOpen &&
+        !oboeStartFailure && !oboeStreamLostDuringPlay });
     add('native.decoder_lifecycle', 'Playback & Routing', 'Native decoder lifecycle',
       !nativeActive ? 'NOT_TESTED' : (ns.decoderAlive === false ? 'FAIL' : 'PASS'),
       !nativeActive ? 'Native playback is not active; decoder liveness was not sampled.' :
