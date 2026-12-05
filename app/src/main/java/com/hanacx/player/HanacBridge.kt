@@ -51,6 +51,43 @@ class HanacBridge(private val ctx: Context, private val host: Host) {
         val readGrantCount = ctx.contentResolver.persistedUriPermissions.count { it.isReadPermission }
         val audioManager = ctx.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
         val outputDevices = JSONArray()
+        val processExitHistory = JSONArray()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                val activityManager = ctx.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+                activityManager.getHistoricalProcessExitReasons(ctx.packageName, 0, 8).forEach { exit ->
+                    val reasonName = when (exit.reason) {
+                        android.app.ApplicationExitInfo.REASON_ANR -> "ANR"
+                        android.app.ApplicationExitInfo.REASON_CRASH -> "JAVA_CRASH"
+                        android.app.ApplicationExitInfo.REASON_CRASH_NATIVE -> "NATIVE_CRASH"
+                        android.app.ApplicationExitInfo.REASON_LOW_MEMORY -> "LOW_MEMORY_KILL"
+                        android.app.ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "EXCESSIVE_RESOURCE_USAGE"
+                        android.app.ApplicationExitInfo.REASON_INITIALIZATION_FAILURE -> "INITIALIZATION_FAILURE"
+                        android.app.ApplicationExitInfo.REASON_SIGNALED -> "OS_SIGNAL"
+                        android.app.ApplicationExitInfo.REASON_DEPENDENCY_DIED -> "DEPENDENCY_DIED"
+                        android.app.ApplicationExitInfo.REASON_USER_REQUESTED -> "USER_REQUESTED"
+                        android.app.ApplicationExitInfo.REASON_USER_STOPPED -> "USER_STOPPED"
+                        android.app.ApplicationExitInfo.REASON_FREEZER -> "APP_FREEZER"
+                        android.app.ApplicationExitInfo.REASON_EXIT_SELF -> "EXIT_SELF"
+                        else -> "OTHER"
+                    }
+                    val traceAvailable = if (exit.reason == android.app.ApplicationExitInfo.REASON_ANR ||
+                        (exit.reason == android.app.ApplicationExitInfo.REASON_CRASH_NATIVE &&
+                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)) {
+                        try { exit.traceInputStream?.use { true } ?: false } catch (_: Throwable) { false }
+                    } else false
+                    processExitHistory.put(JSONObject()
+                        .put("reason", exit.reason).put("reasonName", reasonName)
+                        .put("status", exit.status).put("timestampMs", exit.timestamp)
+                        .put("processName", exit.processName.take(120))
+                        .put("importance", exit.importance)
+                        .put("pssKb", exit.pss).put("rssKb", exit.rss)
+                        .put("traceAvailable", traceAvailable))
+                }
+            } catch (_: Throwable) {
+                // Historical process-exit information is optional on vendor Android builds.
+            }
+        }
         if (Build.VERSION.SDK_INT >= 23) {
             audioManager.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS).take(16).forEach { device ->
                 val rates = JSONArray()
@@ -98,6 +135,8 @@ class HanacBridge(private val ctx: Context, private val host: Host) {
             .put("musicVolume", audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC))
             .put("musicVolumeMax", audioManager.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC))
             .put("audioOutputInventory", outputDevices)
+            .put("processExitHistory", processExitHistory)
+            .put("processExitHistoryAvailable", Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
             .put("lastJavaCrash", AudioCrashDiagnostics.snapshot(ctx))
             .put("notificationPermissionGranted", notificationGranted)
             .put("recordAudioPermissionGranted", recordAudioGranted)
