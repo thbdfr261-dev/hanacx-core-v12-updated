@@ -144,7 +144,7 @@
                     <div class="flex items-center gap-2">
                         <div class="relative flex-1">
                             <i data-lucide="search" class="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4" style="color: var(--text-muted);"></i>
-                            <input type="search" value="${escHtml(state.searchQuery)}" oninput="updateLibrarySearch(this.value)" aria-label="ค้นหาเพลง ศิลปิน อัลบั้ม หรือชื่อไฟล์" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="ค้นหาเพลง ศิลปิน อัลบั้ม หรือไฟล์เสียง..." class="w-full aura-subsurface pl-10 pr-4 py-2.5 text-xs outline-none">
+                            <input id="library-search-input" type="search" value="${escHtml(state.searchQuery)}" oninput="updateLibrarySearch(this.value)" aria-label="ค้นหาเพลง ศิลปิน อัลบั้ม หรือชื่อไฟล์" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="ค้นหาเพลง ศิลปิน อัลบั้ม หรือไฟล์เสียง..." class="w-full aura-subsurface pl-10 pr-4 py-2.5 text-xs outline-none">
                         </div>
                         <button onclick="scanMusicFolder()" class="px-3.5 py-2.5 aura-ctrl aura-card text-xs font-medium flex items-center gap-1.5 shrink-0">
                             <i data-lucide="folder-search" class="w-4 h-4"></i>
