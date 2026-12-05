@@ -1,0 +1,139 @@
+/* HANAC-X UI/UX performance layer
+ * Keeps AURA OS visual language while reducing expensive paint work in long lists
+ * and restricting transitions to properties that are actually animated.
+ */
+
+/* Scrolling Library cards are opaque glass surfaces; avoid a large backdrop blur
+   for every row/card on mobile GPUs. Theme tokens and borders remain unchanged. */
+#library-content-list .hx-library-track-card,
+#library-content-list .hx-library-artist-card,
+#library-content-list .hx-library-album-card {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    background: var(--glass-panel);
+    background: color-mix(in srgb, var(--glass-panel) var(--ui-pct, 100%), transparent);
+    transition: border-color .16s ease, background-color .16s ease, transform .16s ease;
+}
+
+#library-content-list .hx-library-track-card {
+    min-height: 68px;
+    content-visibility: auto;
+    contain-intrinsic-size: auto 76px;
+}
+
+#library-content-list .hx-library-artist-card {
+    min-height: 132px;
+    content-visibility: auto;
+    contain-intrinsic-size: auto 144px;
+}
+
+#library-content-list .hx-library-album-card {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 236px;
+}
+
+#library-content-list .hx-library-cover {
+    aspect-ratio: 1 / 1;
+    flex: 0 0 auto;
+    background: var(--bg-surface);
+}
+
+#library-content-list .hx-library-cover img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+#library-content-list .hx-cover-placeholder {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    font-size: 1.15rem;
+    line-height: 1;
+}
+
+#library-content-list .hx-library-empty {
+    min-height: 190px;
+    justify-content: center;
+}
+
+#library-search-input,
+#app-viewport input[type="search"] {
+    min-height: 42px;
+    border-color: var(--border-strong);
+    -webkit-appearance: none;
+    appearance: none;
+}
+
+#library-search-input:focus,
+#app-viewport input[type="search"]:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 20%, transparent);
+}
+
+/* The viewport changes width between Sound Lab and the other tabs; do not ask
+   the browser to transition every computed property on the whole page. */
+#app-viewport,
+#header-container {
+    transition: max-width .2s cubic-bezier(.22, 1, .36, 1) !important;
+}
+
+#mini-player {
+    transition: opacity .18s ease, transform .18s ease !important;
+}
+
+#mini-progress-fill {
+    transition: width .1s linear !important;
+}
+
+#main-nav button {
+    transition: color .16s ease, background-color .16s ease, border-color .16s ease,
+                opacity .16s ease, transform .16s ease !important;
+}
+
+@media (max-width: 640px) {
+    #library-content-list .hx-library-track-card {
+        padding: 10px;
+        gap: 9px;
+    }
+
+    #library-content-list .hx-library-track-card .hx-library-cover {
+        width: 42px;
+        height: 42px;
+    }
+
+    #library-content-list .hx-library-track-card button {
+        width: 38px;
+        height: 38px;
+    }
+
+    #np-ambient {
+        filter: blur(32px) saturate(1.2);
+    }
+}
+
+/* Honour Android accessibility / battery-saving motion preferences. */
+@media (prefers-reduced-motion: reduce) {
+    #app-viewport,
+    #header-container,
+    #mini-player,
+    #main-nav button,
+    #library-content-list .hx-library-track-card,
+    #library-content-list .hx-library-artist-card,
+    #library-content-list .hx-library-album-card {
+        transition: none !important;
+        animation: none !important;
+    }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+    .aura-card,
+    .aura-card-active,
+    #np-backdrop {
+        -webkit-backdrop-filter: none !important;
+        backdrop-filter: none !important;
+    }
+}
