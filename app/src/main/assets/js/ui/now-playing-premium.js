@@ -86,19 +86,23 @@
   const SRC = { file: 'จากไฟล์เพลง', stream: 'สตรีมวิทยุ', synth: 'เสียงทดสอบ' };
   function refresh() {
     const d = $('now-playing-drawer'); if (!d) return;
-    d.dataset.playing = String(!!state.isPlaying);
+    const playing = String(!!state.isPlaying);
+    if (d.dataset.playing !== playing) d.dataset.playing = playing;
     const label = $('np-source-label');
     const key = SRC[state.sourceType] ? state.sourceType : 'synth';
     if (label && label.dataset.k !== key) { label.dataset.k = key; label.textContent = SRC[key]; }
     const tr = $('np-progress-track'), fill = $('np-progress-fill');
-    if (tr && fill) tr.setAttribute('aria-valuenow', String(Math.round(parseFloat(fill.style.width) || 0)));
+    if (tr && fill) {
+      const value = String(Math.round(parseFloat(fill.style.width) || 0));
+      if (tr.getAttribute('aria-valuenow') !== value) tr.setAttribute('aria-valuenow', value);
+    }
   }
   let watch = 0;
   const baseOpen = window.openNowPlayingDrawer, baseClose = window.closeNowPlayingDrawer;
   window.openNowPlayingDrawer = function () {
     baseOpen.apply(this, arguments);
     syncGlassUi(); syncLyricsUi(); refresh();
-    clearInterval(watch); watch = setInterval(refresh, 400);
+    clearInterval(watch); watch = setInterval(refresh, 800);
   };
   window.closeNowPlayingDrawer = function () {
     baseClose.apply(this, arguments);
