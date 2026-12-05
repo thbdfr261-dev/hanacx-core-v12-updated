@@ -173,6 +173,8 @@
         }
 
         function renderLibrarySubList(filteredSongs) {
+            const songIndex = new Map((Array.isArray(state.songs) ? state.songs : [])
+                .map((song, index) => [song, index]));
             if (state.librarySubTab === 'songs') {
                 if (!filteredSongs.length) {
                     return `
@@ -183,7 +185,6 @@
                             ${state.searchQuery ? '<button type="button" onclick="updateLibrarySearch(\'\')" class="px-3 py-2 aura-ctrl aura-card micro-label">ล้างคำค้นหา</button>' : ''}
                         </div>`;
                 }
-                const songIndex = new Map(state.songs.map((song, index) => [song, index]));
                 return `
                     <div class="flex flex-col gap-2 hx-list-grid" style="--hx-min:22rem"> ${filteredSongs.map((song, idx) => {
                             const realIdx = songIndex.get(song);
@@ -224,7 +225,7 @@
                 filteredSongs.forEach(s => { (groups[s.artist] = groups[s.artist] || []).push(s); });
                 return `
                     <div class="grid grid-cols-2 gap-2.5 hx-card-grid"> ${Object.entries(groups).map(([artist, tracks]) => `
-                            <div onclick="playTrackByIndex(${state.songs.indexOf(tracks[0])})" class="hx-library-artist-card aura-card p-4 flex flex-col items-center text-center cursor-pointer">
+                            <div onclick="playTrackByIndex(${songIndex.get(tracks[0])})" class="hx-library-artist-card aura-card p-4 flex flex-col items-center text-center cursor-pointer">
                                 <div class="w-11 h-11 rounded-full aura-subsurface flex items-center justify-center mb-2.5">
                                     <i data-lucide="mic" class="w-5 h-5"></i>
                                 </div>
@@ -243,7 +244,7 @@
                     <div class="grid grid-cols-2 gap-2.5 hx-card-grid"> ${Object.entries(groups).map(([album, tracks]) => {
                             const cover = getTrackArtwork(tracks[0]);
                             return `
-                                <div class="hx-library-album-card aura-card p-3.5 flex flex-col cursor-pointer" onclick="playTrackByIndex(${state.songs.indexOf(tracks[0])})">
+                                <div class="hx-library-album-card aura-card p-3.5 flex flex-col cursor-pointer" onclick="playTrackByIndex(${songIndex.get(tracks[0])})">
                                     <div data-hx-track-cover-id="${escHtml(String(tracks[0].id))}" class="hx-library-cover w-full aspect-square aura-subsurface flex items-center justify-center mb-2.5 overflow-hidden relative">
                                         ${cover ? `<img src="${escHtml(cover)}" alt="ปกอัลบั้ม ${escHtml(album)}" loading="lazy" decoding="async" class="w-full h-full object-cover" onerror="this.classList.add('hidden')">` : `<i data-lucide="disc" class="w-7 h-7 opacity-60"></i>`}
                                     </div>
