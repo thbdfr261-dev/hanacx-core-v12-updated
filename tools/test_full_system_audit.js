@@ -120,6 +120,14 @@ const cleanOboe = fixture({ nativeMode: 'NATIVE', outputOpen: true, decoderAlive
 assert.equal(cleanOboe.checks.find(x => x.id === 'native.oboe_callback_integrity').status, 'PASS');
 assert.equal(cleanOboe.checks.find(x => x.id === 'native.stream_open_health').status, 'PASS');
 assert.equal(cleanOboe.checks.find(x => x.id === 'native.decoder_lifecycle').status, 'PASS');
+assert.equal(cleanOboe.checks.find(x => x.id === 'native.oboe_hardware_xruns').status, 'NOT_TESTED',
+  'hardware XRun telemetry must remain NOT_TESTED when the device does not expose it');
+const hardwareXruns = fixture({ nativeMode: 'NATIVE', outputOpen: true, decoderAlive: true,
+  oboeDiagnostics: { telemetryAvailable: true, callbacks: 100, xrunSupported: true, xrunCount: 4,
+    xrunResult: 0, actualSampleRate: 48000, actualChannelCount: 2,
+    streamStateCode: 2, currentBufferFrames: 768 } }).context.window.hxRunFullSystemAudit();
+assert.equal(hardwareXruns.checks.find(x => x.id === 'native.oboe_hardware_xruns').status, 'WARNING',
+  'hardware XRuns must be distinguished from PCM ring underruns');
 const brokenOboe = fixture({ nativeMode: 'NATIVE', outputOpen: true, decoderAlive: true,
   oboeDiagnostics: { telemetryAvailable: true, callbacks: 120, callbackExceptions: 1,
     oversizedCallbacks: 0, callbackOverruns: 0, invalidCallbacks: 0, safetySilenceFrames: 96 } })
@@ -129,13 +137,17 @@ assert.equal(brokenOboe.checks.find(x => x.id === 'native.oboe_callback_integrit
 const passive = fixture({ nativeMode: 'NATIVE', outputOpen: true, decoderAlive: true,
   oboeDiagnostics: { telemetryAvailable: true, callbacks: 50, callbackFrames: 9600,
     callbackOverruns: 0, oversizedCallbacks: 0, invalidCallbacks: 0, callbackExceptions: 0,
-    safetySilenceFrames: 0 } });
+    safetySilenceFrames: 0, xrunSupported: true, xrunCount: 0 } });
 passive.listeners.monitor();
 passive.options.underruns = 1;
 passive.listeners.monitor();
+passive.options.oboeDiagnostics.xrunCount = 2;
+passive.listeners.monitor();
 const passiveReport = passive.context.window.hxRunFullSystemAudit();
 assert.ok(passiveReport.passiveMonitor.recentEvents.some(x => x.code === 'PCM_RING_UNDERRUN'),
-  'passive monitor must capture counter increases without issuing transport commands');
+  'passive monitor must capture PCM ring counter increases without issuing transport commands');
+assert.ok(passiveReport.passiveMonitor.recentEvents.some(x => x.code === 'OBOE_HARDWARE_XRUN'),
+  'passive monitor must separately capture hardware XRun counter increases');
 
 const nativeErrorAudit = fixture({ nativeMode: 'NATIVE', decoderAlive: false, outputOpen: false,
   errorCode: 'OBOE_OPEN_FAILED', nativeEvents: [
@@ -360,12 +372,13 @@ assert.ok(playbackEngine.includes('onExternalPause?.invoke()') &&
   'transport trace must distinguish user pause from focus-managed pause');
 assert.ok(!/\+\s*\+\s*'/.test(nativeUi), 'Native volume panel must not contain invalid unary-plus concatenation');
 assert.ok(oboeSink.includes('callbackOverruns_') && oboeSink.includes('callbackExceptions_') &&
-  oboeSink.includes('onErrorBeforeClose') && oboeSink.includes('onErrorAfterClose'),
+  oboeSink.includes('onErrorBeforeClose') && oboeSink.includes('onErrorAfterClose') &&
+  oboeSink.includes('getXRunCount()'),
   'Oboe sink must expose callback timing/safety and stream error telemetry');
-assert.ok(nativeEngineCpp.includes('constexpr int kN = 30') &&
+assert.ok(nativeEngineCpp.includes('constexpr int kN = 37') &&
   nativeEngineCpp.includes('gLastOboeDiagnostics') && nativeEngineCpp.includes('callbackFrames'),
   'JNI must preserve the original 9 status indexes and export extended Oboe diagnostics');
-assert.ok(nativeEngineKt.includes('Stable indices 0..8') || nativeEngineKt.includes('Stable indices 0..8'),
+assert.ok(nativeEngineKt.includes('Stable indices 0..8'),
   'Kotlin wrapper must document stable native diagnostics indexes');
 assert.ok(fakeOboe.includes('failOpen') && fakeOboe.includes('failStart') &&
   fakeOboe.includes('onErrorBeforeClose'), 'fake Oboe must simulate open/start/disconnect failures');
@@ -374,7 +387,8 @@ assert.ok(crashDiagnostics.includes('setDefaultUncaughtExceptionHandler') &&
 assert.ok(mainActivity.includes('AudioCrashDiagnostics.install') &&
   mainActivity.includes('webview_main_frame_error'), 'MainActivity must install crash recorder and observe main-frame WebView failures');
 assert.ok(source.includes('passiveMonitorTick') && source.includes('window.setInterval(passiveMonitorTick, 2500)') &&
-  source.includes('native.oboe_callback_integrity'), 'full audit must continuously monitor passive Native callback evidence');
+  source.includes('native.oboe_callback_integrity') && source.includes('OBOE_HARDWARE_XRUN') &&
+  source.includes('native.oboe_hardware_xruns'), 'full audit must continuously monitor passive Native callback evidence');
 
 
 console.log('PASS Full System Audit: focus recovery, route fallback, seek coalescing, native lifecycle, SAF metadata and UI');
