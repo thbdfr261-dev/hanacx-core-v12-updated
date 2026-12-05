@@ -249,6 +249,9 @@ const settingsJs = readRepoFile('app/src/main/assets/js/core/tab-settings.js');
 const libraryJs = readRepoFile('app/src/main/assets/js/core/tab-library.js');
 const libraryWarmup = readRepoFile('app/src/main/assets/js/features/library-cover-warmup.js');
 const uiCss = readRepoFile('app/src/main/assets/css/ui-ux-performance.css');
+const navigationUi = readRepoFile('app/src/main/assets/js/core/navigation-radio-window.js');
+const nowPlayingUi = readRepoFile('app/src/main/assets/js/ui/now-playing-premium.js');
+const indexHtml = readRepoFile('app/src/main/assets/index.html');
 const nativeBridgeJs = readRepoFile('app/src/main/assets/native-bridge.js');
 const bridgeKt = readRepoFile('app/src/main/java/com/hanacx/player/HanacBridge.kt');
 const playbackEngine = readRepoFile('app/src/main/java/com/hanacx/player/audio/PlaybackEngine.kt');
@@ -446,8 +449,20 @@ assert.ok(libraryJs.includes('new Map((Array.isArray(state.songs) ? state.songs 
   'Library grouping must avoid repeated linear index scans for each card');
 assert.ok(uiCss.includes('content-visibility: auto') &&
   uiCss.includes('backdrop-filter: none !important') &&
-  uiCss.includes('#mini-progress-fill'),
-  'UI performance layer must virtualize offscreen Library cards and reduce expensive list blur/transition work');
+  uiCss.includes('#mini-progress-fill') && uiCss.includes('.hx-library-track-card.aura-card-active'),
+  'UI performance layer must virtualize offscreen Library cards, retain active-track emphasis and reduce expensive list blur/transition work');
+assert.ok(libraryJs.includes('librarySearchFrame = requestAnimationFrame') &&
+  libraryJs.includes("host.querySelector('[data-lucide]')") &&
+  libraryJs.includes('<svg aria-hidden="true" viewBox="0 0 24 24"'),
+  'Library search must coalesce rapid input and avoid full-document icon hydration for song rows');
+assert.ok(navigationUi.includes('alreadyOnTab') &&
+  navigationUi.includes('Do not destroy/rebuild the current DOM'),
+  'selecting the already-active navigation tab must not needlessly rebuild the viewport');
+assert.ok(nowPlayingUi.includes('setInterval(refresh, 800)') &&
+  nowPlayingUi.includes("if (d.dataset.playing !== playing)"),
+  'Now Playing must avoid repeated identical DOM writes and unnecessary rapid polling');
+assert.ok(indexHtml.includes('css/ui-ux-performance.css'),
+  'the final UI/UX performance stylesheet must be loaded after legacy patch layers');
 assert.ok(source.includes('ui.library_incremental_updates') &&
   source.includes('performance.long_tasks') && source.includes('performance.layout_stability') &&
   source.includes('ui.image_health'),
