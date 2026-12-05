@@ -789,18 +789,34 @@
           ' · samples every 2.5 s while WebView timers are active'
         : 'AUTO MONITOR TIMER UNAVAILABLE · manual Snapshot only';
     }
-    if (summary) summary.textContent = 'ผลตรวจ ' + report.overall + ' · ผ่าน ' + s.pass + ' · เตือน ' + s.warning +
-      ' · พบปัญหา ' + s.fail + ' · ยังตรวจไม่ได้ ' + s.notTested + ' · รวม ' + s.total;
+    if (summary) {
+      var overallKey = String(report.overall || 'PARTIAL').toLowerCase();
+      var statCards = [
+        { key: 'pass', label: 'PASS', value: Number(s.pass || 0) },
+        { key: 'warning', label: 'WARNING', value: Number(s.warning || 0) },
+        { key: 'fail', label: 'FAIL', value: Number(s.fail || 0) },
+        { key: 'not-tested', label: 'NOT TESTED', value: Number(s.notTested || 0) }
+      ];
+      summary.innerHTML = '<div class="hx-audit-overview-head"><div><span class="micro-label" style="color:var(--text-secondary)">OVERALL SYSTEM STATUS</span>' +
+        '<p class="text-xs mt-1" style="color:var(--text-secondary)">ตรวจ ' + Number(s.total || 0) + ' รายการ · ' +
+        escapeHtml(report.generatedAt || '') + '</p></div><span class="hx-audit-status hx-audit-status--' +
+        escapeHtml(overallKey) + '">' + escapeHtml(report.overall) + '</span></div>' +
+        '<div class="hx-audit-summary-grid">' + statCards.map(function (item) {
+          return '<div class="hx-audit-stat hx-audit-stat--' + item.key + '"><strong class="tnum">' +
+            item.value + '</strong><span class="micro-label">' + item.label + '</span></div>';
+        }).join('') + '</div>';
+    }
     if (list) {
       var groups = Object.create(null);
       report.checks.forEach(function (x) { (groups[x.category] || (groups[x.category] = [])).push(x); });
       list.innerHTML = Object.keys(groups).map(function (cat) {
-        return '<section class="flex flex-col gap-2"><h5 class="micro-label font-semibold">' + escapeHtml(cat) + '</h5>' +
+        return '<section class="hx-audit-group flex flex-col gap-2"><h5 class="micro-label font-semibold">' + escapeHtml(cat) + '</h5>' +
           groups[cat].map(function (x) {
-            return '<div class="aura-subsurface p-3 flex items-start justify-between gap-2"><div class="min-w-0">' +
+            var statusKey = String(x.status || 'NOT_TESTED').toLowerCase().replace(/_/g, '-');
+            return '<div class="hx-audit-check aura-subsurface p-3 flex items-start justify-between gap-3"><div class="min-w-0 flex-1">' +
               '<strong class="text-xs">' + escapeHtml(x.name) + '</strong><p class="micro-label mt-1" style="color:var(--text-secondary)">' +
-              escapeHtml(x.detail) + '</p></div><span class="tnum micro-label shrink-0">' + escapeHtml(x.status) +
-              '</span></div>';
+              escapeHtml(x.detail) + '</p></div><span class="hx-audit-status hx-audit-status--' + escapeHtml(statusKey) +
+              ' tnum micro-label shrink-0">' + escapeHtml(x.status) + '</span></div>';
           }).join('') + '</section>';
       }).join('');
     }
