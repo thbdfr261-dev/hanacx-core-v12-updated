@@ -125,7 +125,7 @@ assert.equal(cleanOboe.checks.find(x => x.id === 'native.oboe_hardware_xruns').s
 const hardwareXruns = fixture({ nativeMode: 'NATIVE', outputOpen: true, decoderAlive: true,
   oboeDiagnostics: { telemetryAvailable: true, callbacks: 100, xrunSupported: true, xrunCount: 4,
     xrunResult: 0, actualSampleRate: 48000, actualChannelCount: 2,
-    streamStateCode: 2, currentBufferFrames: 768 } }).context.window.hxRunFullSystemAudit();
+    streamLifecycleStateCode: 2, currentBufferFrames: 768 } }).context.window.hxRunFullSystemAudit();
 assert.equal(hardwareXruns.checks.find(x => x.id === 'native.oboe_hardware_xruns').status, 'WARNING',
   'hardware XRuns must be distinguished from PCM ring underruns');
 const brokenOboe = fixture({ nativeMode: 'NATIVE', outputOpen: true, decoderAlive: true,
@@ -373,7 +373,8 @@ assert.ok(playbackEngine.includes('onExternalPause?.invoke()') &&
 assert.ok(!/\+\s*\+\s*'/.test(nativeUi), 'Native volume panel must not contain invalid unary-plus concatenation');
 assert.ok(oboeSink.includes('callbackOverruns_') && oboeSink.includes('callbackExceptions_') &&
   oboeSink.includes('onErrorBeforeClose') && oboeSink.includes('onErrorAfterClose') &&
-  oboeSink.includes('getXRunCount()'),
+  oboeSink.includes('getXRunCount()') && oboeSink.includes('streamLifecycleState_.load') &&
+  !oboeSink.includes('stream_->getState()'),
   'Oboe sink must expose callback timing/safety and stream error telemetry');
 assert.ok(nativeEngineCpp.includes('constexpr int kN = 37') &&
   nativeEngineCpp.includes('gLastOboeDiagnostics') && nativeEngineCpp.includes('callbackFrames'),
