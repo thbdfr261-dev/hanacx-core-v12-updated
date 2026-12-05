@@ -49,6 +49,33 @@ class HanacBridge(private val ctx: Context, private val host: Host) {
         val flags = ctx.applicationInfo.flags
         val folderCount = JSONArray(LibraryStore.foldersJson(ctx)).length()
         val readGrantCount = ctx.contentResolver.persistedUriPermissions.count { it.isReadPermission }
+        val audioManager = ctx.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+        val outputDevices = JSONArray()
+        if (Build.VERSION.SDK_INT >= 23) {
+            audioManager.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS).take(16).forEach { device ->
+                val rates = JSONArray()
+                device.sampleRates.take(16).forEach { rates.put(it) }
+                val channels = JSONArray()
+                device.channelCounts.take(16).forEach { channels.put(it) }
+                val encodings = JSONArray()
+                device.encodings.take(16).forEach { encodings.put(it) }
+                val typeName = when (device.type) {
+                    android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "built_in_speaker"
+                    android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "earpiece"
+                    android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "wired_headphones"
+                    android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET -> "wired_headset"
+                    android.media.AudioDeviceInfo.TYPE_USB_DEVICE -> "usb_device"
+                    android.media.AudioDeviceInfo.TYPE_USB_HEADSET -> "usb_headset"
+                    android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "bluetooth_a2dp"
+                    android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> "bluetooth_sco"
+                    android.media.AudioDeviceInfo.TYPE_HDMI -> "hdmi"
+                    else -> "other"
+                }
+                outputDevices.put(JSONObject().put("type", device.type).put("typeName", typeName)
+                    .put("productName", device.productName.toString().take(80))
+                    .put("sampleRates", rates).put("channelCounts", channels).put("encodings", encodings))
+            }
+        }
         val notificationGranted = Build.VERSION.SDK_INT < 33 ||
             ctx.checkSelfPermission("android.permission.POST_NOTIFICATIONS") == PackageManager.PERMISSION_GRANTED
         val recordAudioGranted = ctx.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -66,6 +93,12 @@ class HanacBridge(private val ctx: Context, private val host: Host) {
             .put("webViewVersionName", webViewPackage?.versionName ?: "")
             .put("webViewVersionCode", webViewVersionCode)
             .put("webViewAvailable", webViewPackage != null)
+            .put("audioMode", audioManager.mode)
+            .put("musicActive", audioManager.isMusicActive)
+            .put("musicVolume", audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC))
+            .put("musicVolumeMax", audioManager.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC))
+            .put("audioOutputInventory", outputDevices)
+            .put("lastJavaCrash", AudioCrashDiagnostics.snapshot(ctx))
             .put("notificationPermissionGranted", notificationGranted)
             .put("recordAudioPermissionGranted", recordAudioGranted)
             .put("folderGrantCount", folderCount)
