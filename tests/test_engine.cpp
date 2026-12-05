@@ -84,8 +84,20 @@ int main() {
       CHECK(r.inf.size() >= 30 && r.inf[9] > 0 && r.inf[10] > 0,
         "Oboe callback telemetry is live: callbacks=%d callbackFrames=%d", r.inf.size() > 9 ? r.inf[9] : -1, r.inf.size() > 10 ? r.inf[10] : -1);
       CHECK(r.inf[27] > 0 && r.inf[28] > 0,
-        "Oboe buffer telemetry: buffer=%d capacity=%d burst=%d", r.inf[26], r.inf[27], r.inf[28]); }
+        "Oboe buffer telemetry: buffer=%d capacity=%d burst=%d", r.inf[26], r.inf[27], r.inf[28]);
+      CHECK(r.inf.size() >= 37 && r.inf[32] == 1 && r.inf[30] >= 0 &&
+            r.inf[35] == 48000 && r.inf[36] == 2,
+        "hardware route telemetry: xrunSupported=%d xruns=%d rate=%d channels=%d",
+        r.inf.size() > 32 ? r.inf[32] : -1, r.inf.size() > 30 ? r.inf[30] : -1,
+        r.inf.size() > 35 ? r.inf[35] : -1, r.inf.size() > 36 ? r.inf[36] : -1); }
 
+    // 1b) hardware XRun count is a separate Oboe metric, not the PCM ring underrun counter.
+    { dev.xrunCount = 7; auto r = play(48000, 2, false, 0, sine(12000, 2, 440.0, 48000.0, 0.2f));
+      CHECK(r.inf.size() >= 37 && r.inf[30] == 7 && r.inf[32] == 1,
+        "Oboe hardware XRun count is exported separately: count=%d supported=%d",
+        r.inf.size() > 30 ? r.inf[30] : -1, r.inf.size() > 32 ? r.inf[32] : -1);
+      dev.xrunCount = 0; }
+ 
     // 2) bit-perfect 24-bit (I32 left-justified): a 16-bit source comes out exactly
     { const int N = 20000; auto in = noise16(N, 2, 2); auto r = play(48000, 2, true, 24, in); size_t bad = 0;
       for (int k = 1500; k < N - 1500 && r.out.size() > (r.off + (size_t)N) * 2; ++k) if (r.out[(r.off + k) * 2] != in[2 * k]) ++bad;
