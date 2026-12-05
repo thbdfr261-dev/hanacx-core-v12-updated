@@ -21,6 +21,120 @@
     if (typeof value === 'string') { try { return JSON.parse(value); } catch (_) {} }
     return null;
   }
+
+  // Passive deep monitor. Reads state only; never changes transport, DSP, focus or permissions.
+  var monitorEvents = [], monitorPrevious = null, monitorTicks = 0, monitorTimerAvailable = false;
+  var monitorStallTicks = 0, monitorStallReported = false, monitorLatches = Object.create(null);
+  function monitorRecord(category, severity, code, detail, evidence) {
+    monitorEvents.push({ time: new Date().toISOString(), category: category, severity: severity,
+      code: code, event: code, detail: String(detail || '').slice(0, 420), evidence: evidence || {} });
+    if (monitorEvents.length > 120) monitorEvents.shift();
+  }
+  function monitorOnce(key, active, category, severity, code, detail, evidence) {
+    if (active && !monitorLatches[key]) {
+      monitorLatches[key] = true;
+      monitorRecord(category, severity, code, detail, evidence);
+    } else if (!active) monitorLatches[key] = false;
+  }
+  function passiveMonitorTick() {
+    monitorTicks++;
+    var app = stateRef(), audio = audioRef();
+    var native = safe(function () { return window.HanacNative || null; }, null);
+    var status = native && typeof native.status === 'function'
+      ? safe(function () { return parse(native.status()); }, null) : null;
+    var media = audio && audio.audioEl ? audio.audioEl : null;
+    var ctx = audio && audio.ctx ? audio.ctx : null;
+
+    if (status && status.mode === 'NATIVE') {
+      var oboe = status.oboeDiagnostics || {};
+      var current = {
+        mode: status.mode, playing: !!status.playing, callbacks: Number(oboe.callbacks || 0),
+        underruns: Number(status.underruns || 0), overruns: Number(oboe.callbackOverruns || 0),
+        oversized: Number(oboe.oversizedCallbacks || 0), exceptions: Number(oboe.callbackExceptions || 0),
+        invalid: Number(oboe.invalidCallbacks || 0), safetySilence: Number(oboe.safetySilenceFrames || 0),
+        errorAfterClose: Number(oboe.errorAfterClose || 0), outputOpen: status.outputOpen === true,
+        decoderAlive: status.decoderAlive === true
+      };
+      monitorOnce('native-output-missing', current.playing && !current.outputOpen,
+        'OBOE_STREAM', 'ERROR', 'NATIVE_PLAYING_WITHOUT_OUTPUT',
+        'Native transport says playing but the Oboe output stream is not open.',
+        { outputOpen: current.outputOpen, sampleRate: Number(status.rate || 0) });
+      monitorOnce('native-decoder-dead', current.playing && !current.decoderAlive,
+        'DECODER', 'ERROR', 'NATIVE_DECODER_NOT_ALIVE',
+        'Native transport says playing but the decoder thread is not alive.',
+        { decoderAlive: current.decoderAlive });
+      monitorOnce('oboe-close-error', current.errorAfterClose !== 0,
+        'OBOE_STREAM', 'ERROR', 'OBOE_ERROR_AFTER_CLOSE',
+        'Oboe reported an asynchronous stream error after close.',
+        { result: current.errorAfterClose });
+
+      if (monitorPrevious && monitorPrevious.mode === 'NATIVE') {
+        var dUnderruns = current.underruns - monitorPrevious.underruns;
+        var dOverruns = current.overruns - monitorPrevious.overruns;
+        var dOversized = current.oversized - monitorPrevious.oversized;
+        var dExceptions = current.exceptions - monitorPrevious.exceptions;
+        var dInvalid = current.invalid - monitorPrevious.invalid;
+        var dSilence = current.safetySilence - monitorPrevious.safetySilence;
+        if (dUnderruns > 0) monitorRecord('PCM_RING', 'WARNING', 'PCM_RING_UNDERRUN',
+          'PCM ring underrun counter increased by ' + dUnderruns + '.',
+          { delta: dUnderruns, total: current.underruns });
+        if (dOverruns > 0) monitorRecord('OBOE_CALLBACK', 'WARNING', 'OBOE_CALLBACK_BUDGET_OVERRUN',
+          'Audio callback exceeded its time budget ' + dOverruns + ' additional time(s).',
+          { delta: dOverruns, total: current.overruns, maxCallbackUs: Number(oboe.maxCallbackUs || 0) });
+        if (dOversized > 0) monitorRecord('OBOE_CALLBACK', 'ERROR', 'OBOE_CALLBACK_BUFFER_OVERFLOW',
+          'Callback frame request exceeded the preallocated output buffer.',
+          { delta: dOversized, total: current.oversized });
+        if (dExceptions > 0) monitorRecord('OBOE_CALLBACK', 'ERROR', 'OBOE_CALLBACK_EXCEPTION',
+          'An exception was caught at the Oboe render boundary; affected callback frames were replaced with silence.',
+          { delta: dExceptions, total: current.exceptions });
+        if (dInvalid > 0) monitorRecord('OBOE_CALLBACK', 'WARNING', 'OBOE_INVALID_CALLBACK',
+          'Oboe supplied an invalid callback argument set.',
+          { delta: dInvalid, total: current.invalid });
+        if (dSilence > 0) monitorRecord('OBOE_CALLBACK', 'WARNING', 'OBOE_SAFETY_SILENCE',
+          'Native output inserted safety silence to avoid writing invalid or unavailable audio data.',
+          { deltaFrames: dSilence, totalFrames: current.safetySilence });
+      }
+
+      if (current.playing && monitorPrevious && monitorPrevious.mode === 'NATIVE' &&
+          current.callbacks === monitorPrevious.callbacks) {
+        monitorStallTicks++;
+        if (monitorStallTicks >= 3 && !monitorStallReported) {
+          monitorStallReported = true;
+          monitorRecord('OBOE_CALLBACK', 'ERROR', 'OBOE_CALLBACK_STALLED',
+            'Playback remained active but the Oboe callback counter did not advance across three consecutive monitor samples.',
+            { callbacks: current.callbacks, samplesWithoutProgress: monitorStallTicks });
+        }
+      } else {
+        monitorStallTicks = 0;
+        monitorStallReported = false;
+      }
+      monitorPrevious = current;
+    } else {
+      monitorOnce('web-media-mismatch', !!(app && app.isPlaying && media && (media.paused || media.ended || media.error)),
+        'WEB_MEDIA', 'ERROR', 'WEB_PLAY_STATE_MISMATCH',
+        'Application reports playback but the media element is paused, ended or errored.',
+        { paused: !!(media && media.paused), ended: !!(media && media.ended),
+          mediaError: media && media.error ? (media.error.code || true) : null });
+      monitorOnce('web-audio-suspended', !!(app && app.isPlaying && ctx && ctx.state !== 'running'),
+        'WEB_AUDIO', 'WARNING', 'WEB_AUDIO_CONTEXT_NOT_RUNNING',
+        'Application reports playback but AudioContext is not running.',
+        { state: ctx ? String(ctx.state) : 'missing', sampleRate: ctx ? Number(ctx.sampleRate || 0) : 0 });
+      monitorPrevious = status ? { mode: status.mode, playing: !!status.playing, callbacks: 0,
+        underruns: 0, overruns: 0, oversized: 0, exceptions: 0, invalid: 0, safetySilence: 0,
+        errorAfterClose: 0, outputOpen: false, decoderAlive: false } : null;
+      monitorStallTicks = 0;
+      monitorStallReported = false;
+    }
+  }
+  safe(function () {
+    if (typeof window.setInterval === 'function') {
+      window.setInterval(passiveMonitorTick, 2500);
+      monitorTimerAvailable = true;
+    }
+    if (document && typeof document.addEventListener === 'function')
+      document.addEventListener('visibilitychange', passiveMonitorTick);
+  });
+
   function runAudit() {
     var checks = [], app = stateRef(), audio = audioRef();
     var native = safe(function () { return window.HanacNative || null; }, null);
@@ -42,11 +156,12 @@
           event: String(event.event || 'unknown'), detail: String(event.detail || '').slice(0, 500),
           mode: String(event.mode || ''), playing: !!event.playing, thread: String(event.thread || '') };
       });
+    var passiveDiagnostics = monitorEvents.slice(-50);
     var runtimeDiagnostics = runtimeEvents.slice(-20).map(function (event) {
       return { time: event.at, category: 'WEB_RUNTIME', severity: 'ERROR', code: event.type,
         event: event.type, detail: event.detail };
     });
-    var diagnostics = nativeDiagnostics.concat(runtimeDiagnostics).slice(-60);
+    var diagnostics = nativeDiagnostics.concat(passiveDiagnostics, runtimeDiagnostics).slice(-100);
     var diagnosticErrors = diagnostics.filter(function (event) { return event.severity === 'ERROR'; }).length;
     var diagnosticWarnings = diagnostics.filter(function (event) { return event.severity === 'WARNING'; }).length;
     var source = app && app.sourceType ? String(app.sourceType) : 'unknown';
@@ -192,6 +307,43 @@
         lastError: ns && ns.error ? String(ns.error).slice(0, 240) : '',
         lastErrorCode: ns && ns.errorCode ? String(ns.errorCode) : '' });
 
+    var oboe = ns && ns.oboeDiagnostics && typeof ns.oboeDiagnostics === 'object' ? ns.oboeDiagnostics : null;
+    var nativeActive = mode === 'NATIVE' && !!(ns && ns.playing);
+    var oboeFaults = oboe ? Number(oboe.oversizedCallbacks || 0) +
+      Number(oboe.callbackExceptions || 0) + Number(oboe.errorAfterClose || 0) : 0;
+    var oboeWarnings = oboe ? Number(oboe.callbackOverruns || 0) +
+      Number(oboe.invalidCallbacks || 0) + Number(oboe.safetySilenceFrames || 0) : 0;
+    add('native.oboe_callback_integrity', 'Playback & Routing', 'Oboe callback integrity',
+      !nativeActive || !oboe || oboe.telemetryAvailable !== true ? 'NOT_TESTED' :
+        (oboeFaults > 0 ? 'FAIL' : (oboeWarnings > 0 || Number(ns.underruns || 0) > 0 ? 'WARNING' :
+          (Number(oboe.callbacks || 0) > 0 ? 'PASS' : 'WARNING'))),
+      !nativeActive ? 'Native playback is not active; callback behaviour was not sampled.' :
+        (!oboe || oboe.telemetryAvailable !== true ? 'Extended Oboe callback telemetry is unavailable.' :
+          'callbacks=' + Number(oboe.callbacks || 0) + ', maxCallbackUs=' + Number(oboe.maxCallbackUs || 0) +
+          ', overruns=' + Number(oboe.callbackOverruns || 0) + ', oversized=' + Number(oboe.oversizedCallbacks || 0) +
+          ', exceptions=' + Number(oboe.callbackExceptions || 0) + ', safetySilenceFrames=' + Number(oboe.safetySilenceFrames || 0) + '.'),
+      oboe || { available: false });
+    add('native.stream_open_health', 'Playback & Routing', 'Oboe stream open/start health',
+      mode !== 'NATIVE' || !oboe || oboe.telemetryAvailable !== true ? 'NOT_TESTED' :
+        ((ns.playing && ns.outputOpen !== true) ||
+          (Number(oboe.openResult || 0) !== 0 && ns.outputOpen !== true) ||
+          (Number(oboe.startResult || 0) !== 0 && ns.outputOpen !== true) ? 'FAIL' :
+          (Number(oboe.exclusiveFallbacks || 0) + Number(oboe.formatFallbacks || 0) > 0 ? 'WARNING' :
+            (ns.outputOpen ? 'PASS' : 'NOT_TESTED'))),
+      mode !== 'NATIVE' ? 'Native output is not selected.' :
+        (!oboe || oboe.telemetryAvailable !== true ? 'Extended Oboe open/start diagnostics are unavailable.' :
+          'openResult=' + Number(oboe.openResult || 0) + ', startResult=' + Number(oboe.startResult || 0) +
+          ', outputOpen=' + !!ns.outputOpen + ', exclusiveFallbacks=' + Number(oboe.exclusiveFallbacks || 0) +
+          ', formatFallbacks=' + Number(oboe.formatFallbacks || 0) + '.'),
+      oboe || { available: false });
+    add('native.decoder_lifecycle', 'Playback & Routing', 'Native decoder lifecycle',
+      !nativeActive ? 'NOT_TESTED' : (ns.decoderAlive === false ? 'FAIL' : 'PASS'),
+      !nativeActive ? 'Native playback is not active; decoder liveness was not sampled.' :
+        'playing=' + !!ns.playing + ', decoderAlive=' + String(ns.decoderAlive) +
+          ', pendingSeek=' + String(!!ns.pendingSeek) + ', ended=' + String(!!ns.ended) + '.',
+      { decoderAlive: ns && typeof ns.decoderAlive === 'boolean' ? ns.decoderAlive : null,
+        pendingSeek: !!(ns && ns.pendingSeek), ended: !!(ns && ns.ended) });
+
     add('playback.audible_output', 'Playback & Routing', 'Physical audible output', 'NOT_TESTED',
       'Software state cannot prove sound reaches speaker, DAC, wired output, or Bluetooth.');
 
@@ -246,6 +398,22 @@
 
     // 6. Android integration and runtime platform snapshot
     if (android && android.available !== false) {
+      var outputInventory = Array.isArray(android.audioOutputInventory) ? android.audioOutputInventory : null;
+      add('android.audio_output_inventory', 'Android Integration', 'Android output device inventory',
+        !outputInventory ? 'NOT_TESTED' : (outputInventory.length ? 'PASS' : 'WARNING'),
+        !outputInventory ? 'Android audio output inventory is unavailable.' :
+          ('Enumerated ' + outputInventory.length + ' output device(s). Inventory does not prove the currently active route.'),
+        { count: outputInventory ? outputInventory.length : null, devices: outputInventory || [],
+          audioMode: android.audioMode == null ? null : android.audioMode,
+          musicActive: android.musicActive == null ? null : !!android.musicActive });
+      var previousCrash = android.lastJavaCrash && typeof android.lastJavaCrash === 'object' ? android.lastJavaCrash : null;
+      add('stability.previous_java_crash', 'Performance & Stability', 'Previous JVM crash evidence',
+        !previousCrash || previousCrash.available !== true ? 'NOT_TESTED' : 'WARNING',
+        !previousCrash || previousCrash.available !== true
+          ? 'No persisted JVM uncaught exception is available. Native tombstone/SIGSEGV details are outside this app-level audit.'
+          : ('A previous JVM uncaught exception was recorded: ' + String(previousCrash.exceptionClass || 'unknown') +
+             ' on thread ' + String(previousCrash.thread || 'unknown') + '.'),
+        previousCrash || { available: false, nativeCrashLogsAvailable: false });
       add('android.snapshot', 'Android Integration', 'Android platform snapshot', 'PASS',
         'SDK=' + android.sdkInt + ', targetSdk=' + android.targetSdk + ', version=' + android.versionName + '.',
         { sdkInt: android.sdkInt, targetSdk: android.targetSdk, versionName: android.versionName, versionCode: android.versionCode,
@@ -370,13 +538,14 @@
     checks.forEach(function (x) { counts[x.status] = (counts[x.status] || 0) + 1; });
     var overall = counts.FAIL ? 'FAIL' : (counts.WARNING ? 'WARNING' : (counts.NOT_TESTED ? 'PARTIAL' : 'PASS'));
     var report = {
-      product: 'HANAC-X Full System Intelligence Audit',
-      schemaVersion: 2,
+      product: 'HANAC-X Deep Audio & Full System Diagnostics',
+      schemaVersion: 3,
       generatedAt: new Date().toISOString(),
       overall: overall,
       summary: { total: checks.length, pass: counts.PASS, warning: counts.WARNING, fail: counts.FAIL, notTested: counts.NOT_TESTED },
-      coverage: ['Application & UI', 'Music Library', 'Radio', 'Playback & Routing', 'DSP & Sound Lab',
-        'Android Integration', 'Settings & Persistence', 'Performance & Stability', 'Security & Privacy', 'Build & Release'],
+      coverage: ['Application & UI', 'Music Library', 'Radio', 'Playback & Routing', 'Oboe & Native Callback',
+        'DSP & Sound Lab', 'Android Integration', 'Settings & Persistence', 'Performance & Stability',
+        'Security & Privacy', 'Build & Release'],
       environment: {
         protocol: safe(function () { return location.protocol; }, 'unknown'),
         secureContext: safe(function () { return !!window.isSecureContext; }, false),
@@ -398,17 +567,23 @@
           window.HANAC_AUDIO_DIAGNOSTICS.snapshot().slice(-30) : []; }, [])
       },
       android: android, nativeStatus: ns, nativeTrace: nativeTrace,
+      oboeDiagnostics: oboe || null,
       diagnostics: diagnostics,
+      passiveMonitor: { enabled: monitorTimerAvailable, ticks: monitorTicks, retainedEvents: monitorEvents.length,
+        recentEvents: monitorEvents.slice(-60) },
       diagnosticSummary: { errors: diagnosticErrors, warnings: diagnosticWarnings,
-        nativeEventsInspected: nativeEvents.length, runtimeEventsInspected: runtimeEvents.length },
+        nativeEventsInspected: nativeEvents.length, passiveEventsInspected: monitorEvents.length,
+        runtimeEventsInspected: runtimeEvents.length },
       runtimeEvents: runtimeEvents.slice(-20), checks: checks,
       limitations: [
         'Read-only: no playback start/stop/seek, folder scan, permission request, network probe, setting change, or DSP change.',
         'PASS verifies only the stated observable check; it does not prove audible output or end-to-end quality.',
         'Radio endpoint reachability and physical speaker/DAC/Bluetooth output require manual testing.',
         'Build/CI and full source review must be checked against the exact repository commit outside the APK.',
-        'Runtime errors are observed only after this audit module loads.',
-        'No PCM or raw audio is collected.'
+        'The passive monitor samples every 2.5 seconds while WebView timers are allowed to run; background timer throttling can create gaps.',
+        'JVM crash evidence covers uncaught Java/Kotlin exceptions only; native tombstones/SIGSEGV details are not readable by this app-level audit.',
+        'Output-device inventory is not proof of the active physical route; audible output still requires a device listening test.',
+        'No PCM, raw audio, microphone samples, file names, or file contents are collected.'
       ]
     };
     window.__HX_FULL_SYSTEM_AUDIT_REPORT = report;
@@ -452,7 +627,8 @@
   }
   window.hxRunFullSystemAudit = runAudit;
   window.hxCopyFullSystemAudit = function () {
-    var report = window.__HX_FULL_SYSTEM_AUDIT_REPORT || runAudit(), value = JSON.stringify(report, null, 2);
+    // A one-tap copy always refreshes the snapshot instead of copying a stale report.
+    var report = runAudit(), value = JSON.stringify(report, null, 2);
     var fallback = function () {
       var box = document.createElement('textarea');
       box.value = value; box.style.position = 'fixed'; box.style.opacity = '0';
