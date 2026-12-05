@@ -60,6 +60,7 @@ function fixture(options) {
     setInterval: function (fn) { listeners.monitor = fn; return 1; },
     switchTab: function () {}, renderSettingsTab: function () {}, renderLibraryTab: function () {},
     renderRadioTab: function () {}, fetchGlobalRadioStations: function () {}, playRadioStation: function () {},
+    updateLibrarySearch: function () {}, refreshLibraryTrackUi: function () {},
     importNativeLibrary: function () {}
   };
   const app = {
@@ -89,9 +90,14 @@ function fixture(options) {
 const f = fixture();
 const report = f.context.window.hxRunFullSystemAudit();
 assert.equal(report.product, 'HANAC-X Deep Audio & Full System Diagnostics');
-assert.equal(report.schemaVersion, 3);
+assert.equal(report.schemaVersion, 4);
 assert.ok(report.checks.length >= 30, 'must inspect many individual checks');
-assert.equal(report.coverage.length, 11);
+assert.equal(report.coverage.length, 12);
+assert.equal(report.checks.find(x => x.id === 'ui.library_incremental_updates').status, 'PASS');
+assert.equal(report.checks.find(x => x.id === 'ui.horizontal_overflow').status, 'NOT_TESTED',
+  'missing viewport sizing APIs must not be converted into a false pass');
+assert.ok(report.uiExperience && Object.prototype.hasOwnProperty.call(report.uiExperience, 'longTasks'),
+  'deep report must include passive UI rendering and stability metrics');
 assert.equal(report.passiveMonitor.enabled, true, 'passive monitor must be available for one-tap evidence collection');
 assert.equal(report.checks.find(x => x.id === 'native.oboe_callback_integrity').status, 'NOT_TESTED',
   'inactive Native playback must not be reported as callback-tested');
@@ -240,6 +246,9 @@ function readRepoFile(relative) {
 }
 const indexHtml = readRepoFile('app/src/main/assets/index.html');
 const settingsJs = readRepoFile('app/src/main/assets/js/core/tab-settings.js');
+const libraryJs = readRepoFile('app/src/main/assets/js/core/tab-library.js');
+const libraryWarmup = readRepoFile('app/src/main/assets/js/features/library-cover-warmup.js');
+const uiCss = readRepoFile('app/src/main/assets/css/ui-ux-performance.css');
 const nativeBridgeJs = readRepoFile('app/src/main/assets/native-bridge.js');
 const bridgeKt = readRepoFile('app/src/main/java/com/hanacx/player/HanacBridge.kt');
 const playbackEngine = readRepoFile('app/src/main/java/com/hanacx/player/audio/PlaybackEngine.kt');
@@ -425,6 +434,25 @@ assert.ok(source.includes("stability.process_exit_history") &&
   source.includes("android.processExitHistoryAvailable") &&
   source.includes("NATIVE_CRASH"),
   'full audit must inspect Android historical native crash and ANR exit records');
+assert.ok(libraryJs.includes('oninput="updateLibrarySearch(this.value)"') &&
+  libraryJs.includes('id="library-content-list"') &&
+  !libraryJs.includes('oninput="state.searchQuery = this.value; renderApp();"'),
+  'Library search must update only the result region and keep the keyboard/input mounted');
+assert.ok(libraryJs.includes('window.refreshLibraryTrackUi = refreshLibraryTrackUi') &&
+  libraryWarmup.includes('window.refreshLibraryTrackUi(track'),
+  'cover/tag warm-up must patch the specific visible track instead of rebuilding the whole page');
+assert.ok(libraryJs.includes('new Map((Array.isArray(state.songs) ? state.songs : [])') &&
+  !libraryJs.includes('state.songs.indexOf(tracks[0])'),
+  'Library grouping must avoid repeated linear index scans for each card');
+assert.ok(uiCss.includes('content-visibility: auto') &&
+  uiCss.includes('backdrop-filter: none !important') &&
+  uiCss.includes('#mini-progress-fill'),
+  'UI performance layer must virtualize offscreen Library cards and reduce expensive list blur/transition work');
+assert.ok(source.includes('ui.library_incremental_updates') &&
+  source.includes('performance.long_tasks') && source.includes('performance.layout_stability') &&
+  source.includes('ui.image_health'),
+  'Full System Audit must report incremental rendering, long tasks, layout shift and image failures');
+
 
 
 console.log('PASS Full System Audit: focus recovery, route fallback, seek coalescing, native lifecycle, SAF metadata and UI');
