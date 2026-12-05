@@ -194,7 +194,7 @@
                                 <div data-hx-track-id="${escHtml(String(song.id))}" class="hx-library-track-card ${isCurrent ? 'aura-card-active' : 'aura-card'} p-3 flex items-center justify-between gap-3 transition-colors hx-radio-station-card">
                                     <div class="flex items-center gap-3 min-w-0 flex-1 cursor-pointer" onclick="playTrackByIndex(${realIdx})">
                                         <!-- Track Cover Art (shared by library, mini player and now-playing drawer) -->
-                                        <div class="w-11 h-11 aura-subsurface flex items-center justify-center overflow-hidden shrink-0 relative">
+                                        <div data-hx-track-cover-id="${escHtml(String(song.id))}" class="hx-library-cover w-11 h-11 aura-subsurface flex items-center justify-center overflow-hidden shrink-0 relative">
                                             ${coverUrl
                                                 ? `<img src="${escHtml(coverUrl)}" alt="ปกเพลง ${escHtml(song.title)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="w-full h-full object-cover" onerror="this.classList.add('hidden'); this.nextElementSibling.classList.remove('hidden')"><span class="hidden tnum text-xs font-semibold" style="color: var(--text-secondary);">${String(idx + 1).padStart(2, '0')}</span>`
                                                 : `<span class="tnum text-xs font-semibold" style="color: var(--text-secondary);">${String(idx + 1).padStart(2, '0')}</span>`
