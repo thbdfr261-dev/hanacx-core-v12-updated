@@ -271,7 +271,6 @@ const radioRecovery = readRepoFile('app/src/main/assets/js/features/radio-stream
 const webAudio = readRepoFile('app/src/main/assets/js/core/hxaudio-engine.js');
 const dspBridge = readRepoFile('app/src/main/assets/js/core/engine-sound-lab-bridge.js');
 const playbackImport = readRepoFile('app/src/main/assets/js/core/playback-import.js');
-const libraryJs = readRepoFile('app/src/main/assets/js/core/tab-library.js');
 const folder = readRepoFile('app/src/main/assets/js/features/folder-scan-lyrics-import.js');
 const nativeUi = readRepoFile('app/src/main/assets/native-ui.js');
 const safeAreaCss = readRepoFile('app/src/main/assets/css/layering-safe-area.css');
