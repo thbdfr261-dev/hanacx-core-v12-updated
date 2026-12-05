@@ -268,7 +268,10 @@ object PlaybackEngine {
 
         var ok = NativeEngine.nOpen(rate, channels, deviceId, intBits, false, bp)
         if (!ok && bp) {
-            bitPerfectFallbackReason = "Oboe could not open the requested bit-perfect stream"
+            val failedOpen = NativeEngine.nInfo()
+            bitPerfectFallbackReason = "Oboe could not open the requested bit-perfect stream (result=" +
+                failedOpen.getOrElse(21) { 0 } + ")"
+            recordAudit("oboe_open_fallback", bitPerfectFallbackReason + "; switching to standard shared Float/PCM route")
             NativeEngine.nClose()
             releaseRouting()
             bp = false
@@ -276,7 +279,15 @@ object PlaybackEngine {
             intBits = 0
             ok = NativeEngine.nOpen(rate, channels, 0, 0, false, false)
         }
-        if (!ok) { openKey = ""; return false }
+        if (!ok) {
+            val failedOpen = NativeEngine.nInfo()
+            openKey = ""
+            recordAudit("oboe_stream_open_failed", "result=" + failedOpen.getOrElse(21) { 0 } +
+                " startResult=" + failedOpen.getOrElse(22) { 0 } +
+                " failures=" + failedOpen.getOrElse(23) { 0 } +
+                " formatFallbacks=" + failedOpen.getOrElse(25) { 0 })
+            return false
+        }
 
         var info = NativeEngine.nInfo()
         // OboeSink can internally fall back from an integer stream to float. Its caller's
@@ -307,6 +318,13 @@ object PlaybackEngine {
         // a later eligible file will get another chance to negotiate the DAC format.
         openKey = "$rate/$channels/$bp/$srcBits"
         NativeEngine.nSetPaused(!playing)
+        val liveInfo = NativeEngine.nInfo()
+        recordAudit("oboe_stream_opened", "rate=" + liveInfo.getOrElse(0) { 0 } +
+            " formatBits=" + liveInfo.getOrElse(29) { 0 } +
+            " bufferFrames=" + liveInfo.getOrElse(26) { 0 } +
+            " capacityFrames=" + liveInfo.getOrElse(27) { 0 } +
+            " burstFrames=" + liveInfo.getOrElse(28) { 0 } +
+            " resampled=" + (liveInfo.getOrElse(2) { 0 } == 1))
         changed()
         return true
     }
@@ -455,6 +473,20 @@ object PlaybackEngine {
         val o = JSONObject().put("mode", mode.name).put("playing", playing).put("title", title).put("artist", artist)
         if (mode == Mode.NATIVE) {
             val i = NativeEngine.nInfo()
+            val oboe = JSONObject()
+                .put("callbacks", i.getOrElse(9) { 0 }).put("callbackFrames", i.getOrElse(10) { 0 })
+                .put("callbackOverruns", i.getOrElse(11) { 0 }).put("oversizedCallbacks", i.getOrElse(12) { 0 })
+                .put("invalidCallbacks", i.getOrElse(13) { 0 }).put("callbackExceptions", i.getOrElse(14) { 0 })
+                .put("safetySilenceFrames", i.getOrElse(15) { 0 })
+                .put("lastCallbackUs", i.getOrElse(16) { 0 }).put("maxCallbackUs", i.getOrElse(17) { 0 })
+                .put("lastCallbackFrames", i.getOrElse(18) { 0 })
+                .put("errorBeforeClose", i.getOrElse(19) { 0 }).put("errorAfterClose", i.getOrElse(20) { 0 })
+                .put("openResult", i.getOrElse(21) { 0 }).put("startResult", i.getOrElse(22) { 0 })
+                .put("openFailures", i.getOrElse(23) { 0 }).put("exclusiveFallbacks", i.getOrElse(24) { 0 })
+                .put("formatFallbacks", i.getOrElse(25) { 0 })
+                .put("bufferFrames", i.getOrElse(26) { 0 }).put("bufferCapacityFrames", i.getOrElse(27) { 0 })
+                .put("framesPerBurst", i.getOrElse(28) { 0 }).put("actualFormatBits", i.getOrElse(29) { 0 })
+                .put("telemetryAvailable", i.size >= 30)
             o.put("positionMs", positionMs()).put("durationMs", durationMs).put("ended", endedSent)
                 .put("decoderAlive", player?.isAlive == true).put("outputOpen", i[0] > 0)
                 .put("pendingSeek", pendingNativeSeekMs != null).put("errorCode", errorCode(lastError))
@@ -462,9 +494,11 @@ object PlaybackEngine {
                 .put("intBits", i[3]).put("underruns", i[4]).put("limiter", i[5] == 1)
                 .put("bitPerfect", bitPerfectActive).put("bitPerfectRequested", wantBitPerfect)
                 .put("bitPerfectFallbackReason", bitPerfectFallbackReason)
-                .put("dac", dacName).put("error", lastError)
-                .put("deviceLost", lostSeen).put("srcBits", srcBits).put("decodeBits", decodeBits).put("lossless", lossless)
-                .put("depthTruncated", depthTruncated).put("srcChannels", srcChannels).put("srcRate", player?.rate ?: 0).put("gaplessCount", gaplessCount).put("crossfadeMs", xfadeMs)
+                .put("dac", dacName).put("error", lastError).put("oboeDiagnostics", oboe)
+                .put("deviceLost", lostSeen || i.getOrElse(20) { 0 } != 0)
+                .put("srcBits", srcBits).put("decodeBits", decodeBits).put("lossless", lossless)
+                .put("depthTruncated", depthTruncated).put("srcChannels", srcChannels)
+                .put("srcRate", player?.rate ?: 0).put("gaplessCount", gaplessCount).put("crossfadeMs", xfadeMs)
         }
         return o.toString()
     }
