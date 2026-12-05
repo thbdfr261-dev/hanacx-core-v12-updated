@@ -18,7 +18,20 @@ constexpr int32_t kUnspecified = 0;
 enum class Direction { Output }; enum class Usage { Media }; enum class ContentType { Music };
 enum class PerformanceMode { None, LowLatency }; enum class SharingMode { Shared, Exclusive };
 enum class SampleRateConversionQuality { None, Best }; enum class AudioFormat { Invalid, Float, I16, I32 };
-enum class Result { OK, ErrorDisconnected, ErrorUnavailable }; enum class DataCallbackResult { Continue, Stop };
+enum class Result { OK, ErrorDisconnected, ErrorUnavailable };
+enum class DataCallbackResult { Continue, Stop };
+enum class StreamState { Unknown, Open, Started, Closed };
+template <typename T> class ResultWithValue {
+public:
+    explicit ResultWithValue(T value) : result_(Result::OK), value_(value) {}
+    ResultWithValue(Result result) : result_(result), value_{} {}
+    explicit operator bool() const { return result_ == Result::OK; }
+    Result error() const { return result_; }
+    T value() const { return value_; }
+private:
+    Result result_;
+    T value_{};
+};
 class AudioStream;
 struct AudioStreamDataCallback { virtual ~AudioStreamDataCallback() = default; virtual DataCallbackResult onAudioReady(AudioStream*, void*, int32_t) = 0; };
 struct AudioStreamErrorCallback {
@@ -33,6 +46,8 @@ struct Device {
     bool refuseInt = false;          // pretend the device cannot do I16/I32 (OboeSink must fall back to float)
     bool failOpen = false;           // deterministic open failure for diagnostic tests
     bool failStart = false;          // deterministic requestStart failure for diagnostic tests
+    bool xrunSupported = true;
+    int xrunCount = 0;
     int cbFrames = 192;
     double speedup = 20.0;           // device clock vs real time
     std::mutex m; std::vector<float> out; std::vector<int> rates;   // recorded output (as float) and the rate each stream was opened at
@@ -46,8 +61,15 @@ public:
     int32_t getSampleRate() const { return rate_; } int32_t getChannelCount() const { return ch_; }
     AudioFormat getFormat() const { return fmt_; } SharingMode getSharingMode() const { return share_; }
     int32_t getBufferCapacityInFrames() const { return 1024; }
+    int32_t getBufferSizeInFrames() { return bufFrames_ > 0 ? bufFrames_ : 1024; }
     int32_t getFramesPerBurst() const { return 192; }
-    int32_t setBufferSizeInFrames(int32_t n) { bufFrames_ = n; return n; } // fake value; OboeSink intentionally ignores result
+    ResultWithValue<int32_t> setBufferSizeInFrames(int32_t n) { bufFrames_ = n; return ResultWithValue<int32_t>(n); }
+    StreamState getState() { return closed_ ? StreamState::Closed : (run_ ? StreamState::Started : StreamState::Open); }
+    bool isXRunCountSupported() const { return fake::dev().xrunSupported; }
+    ResultWithValue<int32_t> getXRunCount() {
+        return fake::dev().xrunSupported ? ResultWithValue<int32_t>(fake::dev().xrunCount)
+            : ResultWithValue<int32_t>(Result::ErrorUnavailable);
+    }
     int32_t bufFrames_ = 0;
     Result requestStart() {
         if (fake::dev().failStart) return Result::ErrorUnavailable;
@@ -66,15 +88,17 @@ public:
         return Result::OK;
     }
     Result requestStop() { run_ = false; if (th_.joinable()) th_.join(); return Result::OK; }
-    Result close() { requestStop(); return Result::OK; }
+    Result close() { requestStop(); closed_ = true; return Result::OK; }
     void simulateDisconnect() {
         if (err_) err_->onErrorBeforeClose(this, Result::ErrorDisconnected);
         requestStop();
+        closed_ = true;
         if (err_) err_->onErrorAfterClose(this, Result::ErrorDisconnected);
     }   // device unplugged
     ~AudioStream() { requestStop(); }
     int32_t rate_ = 48000, ch_ = 2; AudioFormat fmt_ = AudioFormat::Float; SharingMode share_ = SharingMode::Shared;
-    AudioStreamDataCallback* data_ = nullptr; AudioStreamErrorCallback* err_ = nullptr; std::thread th_; std::atomic<bool> run_{false};
+    AudioStreamDataCallback* data_ = nullptr; AudioStreamErrorCallback* err_ = nullptr;
+    std::thread th_; std::atomic<bool> run_{false}; std::atomic<bool> closed_{false};
 };
 namespace fake { inline std::weak_ptr<AudioStream>& last() { static std::weak_ptr<AudioStream> w; return w; } }
 class AudioStreamBuilder {
