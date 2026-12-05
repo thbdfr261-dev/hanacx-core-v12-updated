@@ -21,8 +21,10 @@ function fixture(options) {
       bitPerfectRequested: options.bitPerfectRequested === true,
       bitPerfectFallbackReason: options.bitPerfectFallbackReason || '', resampled: false,
       exclusive: false, dac: 'test DAC', srcBits: 24, decodeBits: 24, depthTruncated: false,
-      deviceLost: options.deviceLost === true }; },
-    auditReport: function () { return { events: [] }; },
+      deviceLost: options.deviceLost === true, decoderAlive: options.decoderAlive === true,
+      outputOpen: options.outputOpen === true, pendingSeek: options.pendingSeek === true,
+      errorCode: options.errorCode || '' }; },
+    auditReport: function () { return { events: options.nativeEvents || [] }; },
     systemSnapshot: function () { return system; },
     playById: options.noStableId ? undefined : function () { return false; },
     canPlayById: options.noStableId ? undefined : function () { return false; },
@@ -103,6 +105,22 @@ const cleanNativeRoute = fixture({ nativeMode: 'NATIVE' }).context.window.hxRunF
 assert.equal(cleanNativeRoute.checks.find(x => x.id === 'playback.native_route').status, 'PASS');
 const nativeUnderruns = fixture({ nativeMode: 'NATIVE', underruns: 3 }).context.window.hxRunFullSystemAudit();
 assert.equal(nativeUnderruns.checks.find(x => x.id === 'playback.native_route').status, 'WARNING');
+const nativeErrorAudit = fixture({ nativeMode: 'NATIVE', decoderAlive: false, outputOpen: false,
+  errorCode: 'OBOE_OPEN_FAILED', nativeEvents: [
+    { timeMs: 1000, event: 'decoder_error', category: 'DECODER', severity: 'ERROR',
+      code: 'OBOE_OPEN_FAILED', detail: 'cannot open audio output', mode: 'NATIVE', playing: false },
+    { timeMs: 1100, event: 'bitperfect_route_fallback', category: 'OBOE_ROUTE', severity: 'WARNING',
+      detail: 'actual route differs from request', mode: 'NATIVE', playing: false }
+  ] }).context.window.hxRunFullSystemAudit();
+assert.equal(nativeErrorAudit.checks.find(x => x.id === 'native.error_inspector').status, 'FAIL',
+  'native error inspector must surface classified native errors');
+assert.equal(nativeErrorAudit.diagnosticSummary.errors, 1);
+assert.equal(nativeErrorAudit.diagnosticSummary.warnings, 1);
+assert.equal(nativeErrorAudit.diagnostics[0].code, 'OBOE_OPEN_FAILED');
+assert.equal(nativeErrorAudit.checks.find(x => x.id === 'native.error_inspector').evidence.decoderAlive, false);
+const noNativeTrace = fixture({ noBridge: true }).context.window.hxRunFullSystemAudit();
+assert.equal(noNativeTrace.checks.find(x => x.id === 'native.error_inspector').status, 'NOT_TESTED',
+  'missing native trace must not be reported as a clean diagnostic pass');
 assert.equal(report.checks.find(x => x.id === 'dsp.execution_path').status, 'WARNING',
   'demo backend must never be represented as real song-PCM DSP processing');
 assert.equal(report.checks.find(x => x.id === 'dsp.execution_path').evidence.pcmProcessingVerified, false);
