@@ -493,9 +493,11 @@ JNIEXPORT jlong JNICALL Java_com_hanacx_player_audio_NativeEngine_nPlayedFrames(
 // [16] last callback time (us), [17] max callback time (us), [18] last callback frames,
 // [19] error-before-close, [20] error-after-close, [21] last open result, [22] start result,
 // [23] open failures, [24] exclusive fallbacks, [25] format fallbacks,
-// [26] buffer frames, [27] buffer capacity, [28] frames per burst, [29] actual format bits.
+// [26] buffer frames, [27] buffer capacity, [28] frames per burst, [29] actual format bits,
+// [30] hardware XRun count (-1 unavailable), [31] XRun query result, [32] XRun supported,
+// [33] Oboe stream state enum, [34] current buffer size, [35] actual sample rate, [36] actual channel count.
 JNIEXPORT jintArray JNICALL Java_com_hanacx_player_audio_NativeEngine_nInfo(JNIEnv* env, jobject) {
-    constexpr int kN = 30;
+    constexpr int kN = 37;
     jint v[kN] = {};
     {
         std::lock_guard<std::mutex> lk(gm);
@@ -519,6 +521,9 @@ JNIEXPORT jintArray JNICALL Java_com_hanacx_player_audio_NativeEngine_nInfo(JNIE
         v[24] = d.exclusiveFallbacks; v[25] = d.formatFallbacks;
         v[26] = d.bufferFrames; v[27] = d.bufferCapacityFrames;
         v[28] = d.framesPerBurst; v[29] = d.actualFormatBits;
+        v[30] = d.xrunCount; v[31] = d.xrunResult; v[32] = d.xrunSupported;
+        v[33] = d.streamState; v[34] = d.currentBufferFrames;
+        v[35] = d.actualSampleRate; v[36] = d.actualChannelCount;
     }
     jintArray out = env->NewIntArray(kN);
     env->SetIntArrayRegion(out, 0, kN, v);
