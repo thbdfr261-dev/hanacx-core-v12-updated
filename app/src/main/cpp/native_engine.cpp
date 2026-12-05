@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstring>
 #include <memory>
+#include <limits>
 #include <mutex>
 #include <vector>
 #include "hanacx/crossfade.hpp"
