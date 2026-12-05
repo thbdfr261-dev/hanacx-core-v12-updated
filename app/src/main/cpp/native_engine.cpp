@@ -522,7 +522,7 @@ JNIEXPORT jintArray JNICALL Java_com_hanacx_player_audio_NativeEngine_nInfo(JNIE
         v[26] = d.bufferFrames; v[27] = d.bufferCapacityFrames;
         v[28] = d.framesPerBurst; v[29] = d.actualFormatBits;
         v[30] = d.xrunCount; v[31] = d.xrunResult; v[32] = d.xrunSupported;
-        v[33] = d.streamState; v[34] = d.currentBufferFrames;
+        v[33] = d.streamLifecycleState; v[34] = d.currentBufferFrames;
         v[35] = d.actualSampleRate; v[36] = d.actualChannelCount;
     }
     jintArray out = env->NewIntArray(kN);
