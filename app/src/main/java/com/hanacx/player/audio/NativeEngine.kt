@@ -22,7 +22,7 @@ object NativeEngine {
     /**
      * Stable indices 0..8 are the original route contract. Indices 9..29 expose bounded Oboe
      * telemetry: callback counts/timing, callback safety events, stream errors, open/start
-     * results, fallback counts, buffer sizing, actual format/state and hardware XRun count.
+     * results, fallback counts, buffer sizing, actual format and wrapper-tracked stream lifecycle state, plus hardware XRun count.
      * No PCM is returned.
      */
     external fun nInfo(): IntArray
