@@ -74,8 +74,10 @@ public:
         d.framesPerBurst = framesPerBurst_.load(std::memory_order_relaxed);
         d.configuredDeviceId = configuredDeviceId_.load(std::memory_order_relaxed);
         d.actualFormatBits = actualFormatBits_.load(std::memory_order_relaxed);
+        // Do not query AudioStream::getState() from this control thread: Oboe documents
+        // that getState() is not generally thread-safe. Track our own lifecycle atomically.
+        d.streamLifecycleState = streamLifecycleState_.load(std::memory_order_relaxed);
         if (stream_) {
-            d.streamState = static_cast<int32_t>(stream_->getState());
             d.currentBufferFrames = stream_->getBufferSizeInFrames();
             d.actualSampleRate = stream_->getSampleRate();
             d.actualChannelCount = stream_->getChannelCount();
