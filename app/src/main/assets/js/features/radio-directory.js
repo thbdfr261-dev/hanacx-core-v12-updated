@@ -219,13 +219,17 @@
       window.selectRadioCountry = (code) => {
         if (state.radio.country === code) return;
         state.radio.country = code;
-        syncRadioFilterButtons();
+        state.radio.loading = code !== 'FAV';
+        state.radio.error = null;
+        renderApp(); // filter structure changes (FAV hides genres); search typing never calls this.
         fetchGlobalRadioStations();
       };
       window.selectRadioGenre = (gid) => {
         if (state.radio.genre === gid) return;
         state.radio.genre = gid;
-        syncRadioFilterButtons();
+        state.radio.loading = true;
+        state.radio.error = null;
+        renderApp(); // update selected chip while a deliberate filter change is applied.
         fetchGlobalRadioStations();
       };
       window.onRadioSearchInput = (val) => {
