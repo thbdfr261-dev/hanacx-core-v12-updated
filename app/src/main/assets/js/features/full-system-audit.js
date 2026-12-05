@@ -442,14 +442,31 @@
         { count: outputInventory ? outputInventory.length : null, devices: outputInventory || [],
           audioMode: android.audioMode == null ? null : android.audioMode,
           musicActive: android.musicActive == null ? null : !!android.musicActive });
+      var processExits = Array.isArray(android.processExitHistory) ? android.processExitHistory : null;
+      var processFaults = processExits ? processExits.filter(function (x) {
+        return ['ANR', 'JAVA_CRASH', 'NATIVE_CRASH', 'INITIALIZATION_FAILURE', 'EXCESSIVE_RESOURCE_USAGE'].indexOf(String(x.reasonName || '')) >= 0;
+      }) : [];
+      var hardProcessCrashes = processFaults.filter(function (x) {
+        return ['ANR', 'JAVA_CRASH', 'NATIVE_CRASH'].indexOf(String(x.reasonName || '')) >= 0;
+      });
+      add('stability.process_exit_history', 'Performance & Stability', 'Android process exit / crash history',
+        android.processExitHistoryAvailable !== true || !processExits ? 'NOT_TESTED' :
+          (hardProcessCrashes.length ? 'FAIL' : (processFaults.length ? 'WARNING' : 'PASS')),
+        android.processExitHistoryAvailable !== true || !processExits
+          ? 'Android process-exit history is unavailable on this OS/API.'
+          : ('Android returned ' + processExits.length + ' recent process exit record(s); crash/ANR/native-crash events=' +
+             hardProcessCrashes.length + ', other app startup/resource faults=' + (processFaults.length - hardProcessCrashes.length) +
+             '. Native tombstone content is not copied into this report; trace availability is recorded only.'),
+        { available: android.processExitHistoryAvailable === true, entries: processExits || [],
+          faults: processFaults, hardCrashCount: hardProcessCrashes.length });
       var previousCrash = android.lastJavaCrash && typeof android.lastJavaCrash === 'object' ? android.lastJavaCrash : null;
-      add('stability.previous_java_crash', 'Performance & Stability', 'Previous JVM crash evidence',
+      add('stability.previous_java_crash', 'Performance & Stability', 'Previous JVM uncaught exception evidence',
         !previousCrash || previousCrash.available !== true ? 'NOT_TESTED' : 'WARNING',
         !previousCrash || previousCrash.available !== true
-          ? 'No persisted JVM uncaught exception is available. Native tombstone/SIGSEGV details are outside this app-level audit.'
+          ? 'No persisted uncaught Java/Kotlin exception from the installed crash handler is available; Android process-exit history is checked separately.'
           : ('A previous JVM uncaught exception was recorded: ' + String(previousCrash.exceptionClass || 'unknown') +
              ' on thread ' + String(previousCrash.thread || 'unknown') + '.'),
-        previousCrash || { available: false, nativeCrashLogsAvailable: false });
+        previousCrash || { available: false, coverage: 'JVM_UNCAUGHT_ONLY' });
       add('android.snapshot', 'Android Integration', 'Android platform snapshot', 'PASS',
         'SDK=' + android.sdkInt + ', targetSdk=' + android.targetSdk + ', version=' + android.versionName + '.',
         { sdkInt: android.sdkInt, targetSdk: android.targetSdk, versionName: android.versionName, versionCode: android.versionCode,
