@@ -73,7 +73,12 @@
                     img.loading = 'lazy';
                     img.decoding = 'async';
                     img.referrerPolicy = 'no-referrer';
+                    const fallback = document.createElement('span');
+                    fallback.className = 'hx-cover-placeholder micro-label';
+                    fallback.textContent = '♪';
+                    fallback.style.color = 'var(--text-secondary)';
                     img.addEventListener('error', () => { img.classList.add('hidden'); }, { once: true });
+                    node.appendChild(fallback);
                     node.appendChild(img);
                 }
                 const nextSrc = String(url);
@@ -92,6 +97,7 @@
             }
             return true;
         }
+        window.refreshLibraryTrackUi = refreshLibraryTrackUi;
 
         function renderLibraryTab() {
             if (!state.isScanned) {
