@@ -251,7 +251,6 @@ const libraryWarmup = readRepoFile('app/src/main/assets/js/features/library-cove
 const uiCss = readRepoFile('app/src/main/assets/css/ui-ux-performance.css');
 const navigationUi = readRepoFile('app/src/main/assets/js/core/navigation-radio-window.js');
 const nowPlayingUi = readRepoFile('app/src/main/assets/js/ui/now-playing-premium.js');
-const indexHtml = readRepoFile('app/src/main/assets/index.html');
 const nativeBridgeJs = readRepoFile('app/src/main/assets/native-bridge.js');
 const bridgeKt = readRepoFile('app/src/main/java/com/hanacx/player/HanacBridge.kt');
 const playbackEngine = readRepoFile('app/src/main/java/com/hanacx/player/audio/PlaybackEngine.kt');
