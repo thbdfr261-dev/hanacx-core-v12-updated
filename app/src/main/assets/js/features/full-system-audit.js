@@ -117,10 +117,13 @@
       }
       monitorPrevious = current;
     } else {
-      monitorOnce('web-media-mismatch', !!(app && app.isPlaying && media && (media.paused || media.ended || media.error)),
+      var webMediaExpected = !!(app && (app.sourceType === 'file' || app.sourceType === 'stream'));
+      monitorOnce('web-media-mismatch', !!(webMediaExpected && app.isPlaying && media &&
+          (media.paused || media.ended || media.error)),
         'WEB_MEDIA', 'ERROR', 'WEB_PLAY_STATE_MISMATCH',
-        'Application reports playback but the media element is paused, ended or errored.',
-        { paused: !!(media && media.paused), ended: !!(media && media.ended),
+        'Application reports file/stream playback but the media element is paused, ended or errored.',
+        { sourceType: app ? String(app.sourceType || 'unknown') : 'unknown',
+          paused: !!(media && media.paused), ended: !!(media && media.ended),
           mediaError: media && media.error ? (media.error.code || true) : null });
       monitorOnce('web-audio-suspended', !!(app && app.isPlaying && ctx && ctx.state !== 'running'),
         'WEB_AUDIO', 'WARNING', 'WEB_AUDIO_CONTEXT_NOT_RUNNING',
