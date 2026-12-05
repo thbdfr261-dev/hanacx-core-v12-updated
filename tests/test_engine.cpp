@@ -80,7 +80,11 @@ int main() {
       for (int k = 1500; same && k < N - 1500; ++k) if (r.out[(r.off + k) * 2] != in[2 * k] || r.out[(r.off + k) * 2 + 1] != in[2 * k + 1]) ++bad;
       CHECK(same && bad == 0, "bit-perfect float @44.1k: output == input, %zu mismatches", bad);
       CHECK(r.inf[0] == 44100 && r.inf[2] == 0 && r.inf[8] == 1 && r.inf[5] == 0, "bit-perfect info: rate %d, resampled %d, bitPerfect %d, limiter %d", r.inf[0], r.inf[2], r.inf[8], r.inf[5]);
-      CHECK(r.inf[4] == 0, "no underruns (incl. the silence after end-of-stream): %d", r.inf[4]); }
+      CHECK(r.inf[4] == 0, "no underruns (incl. the silence after end-of-stream): %d", r.inf[4]);
+      CHECK(r.inf.size() >= 30 && r.inf[9] > 0 && r.inf[10] > 0,
+        "Oboe callback telemetry is live: callbacks=%d callbackFrames=%d", r.inf.size() > 9 ? r.inf[9] : -1, r.inf.size() > 10 ? r.inf[10] : -1);
+      CHECK(r.inf[27] > 0 && r.inf[28] > 0,
+        "Oboe buffer telemetry: buffer=%d capacity=%d burst=%d", r.inf[26], r.inf[27], r.inf[28]); }
 
     // 2) bit-perfect 24-bit (I32 left-justified): a 16-bit source comes out exactly
     { const int N = 20000; auto in = noise16(N, 2, 2); auto r = play(48000, 2, true, 24, in); size_t bad = 0;
@@ -147,8 +151,27 @@ int main() {
     // 8) device loss is reported (not silently re-opened); a fresh nOpen recovers
     { dev.nativeRate = 48000; J(nOpen)(env, nullptr, 48000, 2, 0, 0, JNI_FALSE, JNI_FALSE);
       auto s = oboe::fake::last().lock(); const bool had = (bool)s; if (s) s->simulateDisconnect(); sleepMs(20);
-      CHECK(had && info()[6] == 1, "disconnect -> info[6] deviceLost = %d", info()[6]);
+      auto disconnected = info();
+      CHECK(had && disconnected[6] == 1, "disconnect -> info[6] deviceLost = %d", disconnected[6]);
+      CHECK(disconnected[19] == (int)oboe::Result::ErrorDisconnected &&
+            disconnected[20] == (int)oboe::Result::ErrorDisconnected,
+            "Oboe error callbacks retained before/after close: before=%d after=%d", disconnected[19], disconnected[20]);
       CHECK(J(nOpen)(env, nullptr, 48000, 2, 0, 0, JNI_FALSE, JNI_FALSE) == JNI_TRUE && info()[6] == 0, "reopen after loss: lost flag cleared"); J(nClose)(env, nullptr); }
+    // Open failure remains observable even though no Engine/stream object was installed.
+    { dev.failOpen = true;
+      const bool opened = J(nOpen)(env, nullptr, 48000, 2, 0, 0, JNI_FALSE, JNI_FALSE) == JNI_TRUE;
+      dev.failOpen = false;
+      const auto failed = info();
+      CHECK(!opened && failed[21] == (int)oboe::Result::ErrorUnavailable && failed[23] > 0,
+        "Oboe open failure preserved: ok=%d result=%d failures=%d", (int)opened, failed[21], failed[23]); }
+    // Integer-format fallback is distinguishable from a clean Float32 open.
+    { dev.refuseInt = true;
+      const bool opened = J(nOpen)(env, nullptr, 48000, 2, 0, 16, JNI_FALSE, JNI_FALSE) == JNI_TRUE;
+      dev.refuseInt = false;
+      const auto fallback = info();
+      CHECK(opened && fallback[3] == 0 && fallback[25] > 0,
+        "format fallback preserved: opened=%d actualBits=%d fallbacks=%d", (int)opened, fallback[3], fallback[25]);
+      J(nClose)(env, nullptr); }
 
 
     // 8) speed change with audio still buffered: the reported position / buffered time must follow the ratio each frame was written with
