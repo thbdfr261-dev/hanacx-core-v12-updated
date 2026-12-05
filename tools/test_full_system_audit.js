@@ -61,6 +61,7 @@ function fixture(options) {
     switchTab: function () {}, renderSettingsTab: function () {}, renderLibraryTab: function () {},
     renderRadioTab: function () {}, fetchGlobalRadioStations: function () {}, playRadioStation: function () {},
     updateLibrarySearch: function () {}, refreshLibraryTrackUi: function () {},
+    onRadioSearchInput: function () {}, updateSoundLabMode: function () {},
     importNativeLibrary: function () {}
   };
   const app = {
@@ -94,6 +95,8 @@ assert.equal(report.schemaVersion, 4);
 assert.ok(report.checks.length >= 30, 'must inspect many individual checks');
 assert.equal(report.coverage.length, 12);
 assert.equal(report.checks.find(x => x.id === 'ui.library_incremental_updates').status, 'PASS');
+assert.equal(report.checks.find(x => x.id === 'ui.radio_incremental_search').status, 'PASS');
+assert.equal(report.checks.find(x => x.id === 'ui.soundlab_scoped_modes').status, 'PASS');
 assert.equal(report.checks.find(x => x.id === 'ui.horizontal_overflow').status, 'NOT_TESTED',
   'missing viewport sizing APIs must not be converted into a false pass');
 assert.ok(report.uiExperience && Object.prototype.hasOwnProperty.call(report.uiExperience, 'longTasks'),
@@ -251,6 +254,7 @@ const libraryWarmup = readRepoFile('app/src/main/assets/js/features/library-cove
 const uiCss = readRepoFile('app/src/main/assets/css/ui-ux-performance.css');
 const navigationUi = readRepoFile('app/src/main/assets/js/core/navigation-radio-window.js');
 const nowPlayingUi = readRepoFile('app/src/main/assets/js/ui/now-playing-premium.js');
+const soundLabUi = readRepoFile('app/src/main/assets/js/core/tab-sound-lab-dsp-mutators.js');
 const nativeBridgeJs = readRepoFile('app/src/main/assets/native-bridge.js');
 const bridgeKt = readRepoFile('app/src/main/java/com/hanacx/player/HanacBridge.kt');
 const playbackEngine = readRepoFile('app/src/main/java/com/hanacx/player/audio/PlaybackEngine.kt');
@@ -465,6 +469,28 @@ assert.ok(source.includes('ui.library_incremental_updates') &&
   source.includes('performance.long_tasks') && source.includes('performance.layout_stability') &&
   source.includes('ui.image_health'),
   'Full System Audit must report incremental rendering, long tasks, layout shift and image failures');
+assert.ok(radioDirectory.includes('function renderRadioStationsPanel()') &&
+  radioDirectory.includes('function refreshRadioStationsPanel()') &&
+  radioDirectory.includes('id="radio-search-input"') &&
+  radioDirectory.includes('id="radio-stations-list"'),
+  'Radio search must keep the search input mounted and replace only the station results panel');
+const radioFetchStart = radioDirectory.indexOf('window.fetchGlobalRadioStations');
+const radioFetchEnd = radioDirectory.indexOf('window.selectRadioCountry', radioFetchStart);
+assert.ok(radioFetchStart >= 0 && radioFetchEnd > radioFetchStart &&
+  !radioDirectory.slice(radioFetchStart, radioFetchEnd).includes('renderApp()'),
+  'Radio network search/loading updates must not re-render the entire app while typing');
+assert.ok(radioDirectory.includes('loading="lazy" decoding="async"') &&
+  radioDirectory.includes('aria-label="\u0024{isFav ?'),
+  'Radio station artwork should lazy-load and station controls should expose accessible labels');
+assert.ok(soundLabUi.includes('function renderSoundLabActiveMode()') &&
+  soundLabUi.includes('function updateSoundLabMode(mode)') &&
+  soundLabUi.includes('id="hx-soundlab-workspace"') &&
+  soundLabUi.includes('workspace.innerHTML = renderSoundLabActiveMode()'),
+  'Sound Lab mode changes must update only the active workspace rather than rebuilding the app shell');
+assert.ok(uiCss.includes('#radio-stations-list .hx-radio-station-card') &&
+  uiCss.includes('.hx-soundlab-mode-btn,'),
+  'UI performance CSS must optimize Radio station cards and Sound Lab mode chips');
+
 
 
 
