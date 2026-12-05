@@ -34,7 +34,14 @@ function fixture(options) {
     library: function () { return []; }, folders: function () { return []; },
     rescan: function () {}, pickFolder: function () {}, dspMeters: function () { return options.meters || []; }
   };
-  const elements = { 'app-viewport': {} };
+  const elements = {
+    'app-viewport': {},
+    'hx-audit-summary': { innerHTML: '', textContent: '' },
+    'hx-audit-checks': { innerHTML: '', textContent: '' },
+    'hx-audit-events': { innerHTML: '', textContent: '' },
+    'hx-audit-report': { innerHTML: '', textContent: '' },
+    'hx-audit-live': { innerHTML: '', textContent: '' }
+  };
   const doc = {
     readyState: 'complete', visibilityState: 'visible', documentElement: { lang: 'th' },
     addEventListener: function (name, fn) { listeners['document:' + name] = fn; },
@@ -102,6 +109,12 @@ assert.equal(report.checks.find(x => x.id === 'ui.horizontal_overflow').status, 
 assert.ok(report.uiExperience && Object.prototype.hasOwnProperty.call(report.uiExperience, 'longTasks'),
   'deep report must include passive UI rendering and stability metrics');
 assert.equal(report.passiveMonitor.enabled, true, 'passive monitor must be available for one-tap evidence collection');
+assert.ok(f.context.document.getElementById('hx-audit-summary').innerHTML.includes('hx-audit-summary-grid') &&
+  f.context.document.getElementById('hx-audit-summary').innerHTML.includes('PASS'),
+  'audit results must render scannable summary counters');
+assert.ok(f.context.document.getElementById('hx-audit-checks').innerHTML.includes('hx-audit-status--') &&
+  f.context.document.getElementById('hx-audit-checks').innerHTML.includes('hx-audit-check'),
+  'each diagnostic check must render a visible semantic status badge');
 assert.equal(report.checks.find(x => x.id === 'native.oboe_callback_integrity').status, 'NOT_TESTED',
   'inactive Native playback must not be reported as callback-tested');
 assert.equal(report.checks.find(x => x.id === 'playback.web_media').status, 'PASS');
