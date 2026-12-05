@@ -38,7 +38,7 @@ public:
         int32_t bufferFrames = 0, bufferCapacityFrames = 0, framesPerBurst = 0;
         int32_t configuredDeviceId = oboe::kUnspecified, actualFormatBits = 0;
         int32_t xrunCount = -1, xrunResult = 0, xrunSupported = 0;
-        int32_t streamState = 0, currentBufferFrames = 0, actualSampleRate = 0, actualChannelCount = 0;
+        int32_t streamLifecycleState = 0, currentBufferFrames = 0, actualSampleRate = 0, actualChannelCount = 0;
     };
     void resetDiagnostics() {
         callbacks_.store(0); callbackFrames_.store(0); callbackOverruns_.store(0);
@@ -149,6 +149,7 @@ public:
         bufferCapacityFrames_.store(stream_->getBufferCapacityInFrames(), std::memory_order_relaxed);
         framesPerBurst_.store(stream_->getFramesPerBurst(), std::memory_order_relaxed);
         actualFormatBits_.store(actualIntBits(), std::memory_order_relaxed);
+        streamLifecycleState_.store(1, std::memory_order_relaxed); // OPEN
         limiter_.prepare(stream_->getSampleRate(), stream_->getChannelCount(), cfg.ceilingDb);
         limCeilReq_.store(cfg.ceilingDb, std::memory_order_relaxed); limCeilApplied_ = cfg.ceilingDb;
         dither_.prepare(stream_->getSampleRate(), stream_->getChannelCount(), (dsp::DitherMode)cfg.ditherMode);
@@ -160,9 +161,16 @@ public:
         if (!stream_) return false;
         const auto result = stream_->requestStart();
         startResult_.store(static_cast<int32_t>(result), std::memory_order_relaxed);
+        if (result == oboe::Result::OK) streamLifecycleState_.store(2, std::memory_order_relaxed); // STARTED
         return result == oboe::Result::OK;
     }
-    void stop()  { if (stream_) { stream_->requestStop(); stream_->close(); stream_.reset(); } }
+    void stop() {
+        if (stream_) {
+            streamLifecycleState_.store(3, std::memory_order_relaxed); // STOPPING
+            stream_->requestStop(); stream_->close(); stream_.reset();
+            streamLifecycleState_.store(6, std::memory_order_relaxed); // CLOSED
+        }
+    }
     // What the user actually gets (feed this to the "Bit-perfect / Resampled" badge). Control thread only.
     int actualRate() const { return stream_ ? stream_->getSampleRate() : 0; }
     bool actualExclusive() const { return stream_ && stream_->getSharingMode() == oboe::SharingMode::Exclusive; }
@@ -237,9 +245,11 @@ public:
     }
     void onErrorBeforeClose(oboe::AudioStream*, oboe::Result error) override {
         errorBeforeClose_.store(static_cast<int32_t>(error), std::memory_order_release);
+        streamLifecycleState_.store(4, std::memory_order_release); // ERROR_BEFORE_CLOSE
     }
     void onErrorAfterClose(oboe::AudioStream*, oboe::Result error) override {
         errorAfterClose_.store(static_cast<int32_t>(error), std::memory_order_release);
+        streamLifecycleState_.store(5, std::memory_order_release); // ERROR_AFTER_CLOSE
         lost_.store(true, std::memory_order_release);              // no stream_ access here: the control thread owns it
         if (lostHandler_) lostHandler_();
     }
@@ -277,6 +287,8 @@ private:
     std::atomic<int32_t> exclusiveFallbacks_{0}, formatFallbacks_{0};
     std::atomic<int32_t> bufferFrames_{0}, bufferCapacityFrames_{0}, framesPerBurst_{0};
     std::atomic<int32_t> configuredDeviceId_{oboe::kUnspecified}, actualFormatBits_{0};
+    // 0=unknown, 1=open, 2=started, 3=stopping, 4=error-before-close, 5=error-after-close, 6=closed.
+    std::atomic<int32_t> streamLifecycleState_{0};
 };
 
 } // namespace hanacx
