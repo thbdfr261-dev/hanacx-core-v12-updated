@@ -47,7 +47,8 @@ object PlaybackEngine {
         return when {
             value.contains("error") || value.contains("failed") || value.contains("timeout") ||
                 value.contains("lost") || value.contains("crash") || value.contains("exception") ||
-                value.contains("buffer overflow") || value.contains("callback stalled") -> "ERROR"
+                value.contains("buffer overflow") || value.contains("buffer_overflow") ||
+                value.contains("callback stalled") || value.contains("callback_stalled") -> "ERROR"
             value.contains("underrun") || value.contains("xrun") || value.contains("overrun") ||
                 value.contains("safety silence") || value.contains("fallback") ||
                 value.contains("ignored") || value.contains("interrupted") -> "WARNING"
@@ -131,6 +132,7 @@ object PlaybackEngine {
     private var diagLastSafetySilenceFrames = -1
     private var diagCallbackStallSamples = 0
     private var diagCallbackStallReported = false
+    private var diagLastErrorAfterClose = 0
     private var wantBitPerfect = false
     private var lastError = ""
     private var dacName = ""
@@ -179,15 +181,17 @@ object PlaybackEngine {
         diagLastSafetySilenceFrames = -1
         diagCallbackStallSamples = 0
         diagCallbackStallReported = false
+        diagLastErrorAfterClose = 0
     }
 
     /** Sample cumulative Oboe counters from the existing Kotlin poll; metadata only, no PCM. */
+    @Synchronized
     private fun sampleNativeDiagnostics(info: IntArray) {
         if (info.size < 37) return
         nativeDiagPollTicks++
         if (nativeDiagPollTicks % 10 != 0) return // existing poll is 250 ms: sample roughly every 2.5 s
 
-        fun reportDelta(index: Int, previous: Int, event: String, label: String, severity: String = "WARNING"): Int {
+        fun reportDelta(index: Int, previous: Int, event: String, label: String): Int {
             val current = info[index]
             if (previous >= 0 && current > previous) {
                 recordAudit(event, label + " increased by " + (current - previous) + " (total=" + current + ")")
@@ -200,7 +204,7 @@ object PlaybackEngine {
         diagLastCallbackOverruns = reportDelta(11, diagLastCallbackOverruns,
             "oboe_callback_budget_overrun", "Oboe callback budget overruns")
         diagLastOversizedCallbacks = reportDelta(12, diagLastOversizedCallbacks,
-            "oboe_callback_buffer_overflow", "Oboe oversized callbacks", "ERROR")
+            "oboe_callback_buffer_overflow", "Oboe oversized callbacks")
         diagLastCallbackExceptions = reportDelta(14, diagLastCallbackExceptions,
             "oboe_callback_exception", "Oboe callback exceptions", "ERROR")
         diagLastInvalidCallbacks = reportDelta(13, diagLastInvalidCallbacks,
@@ -232,9 +236,10 @@ object PlaybackEngine {
         }
         diagLastCallbacks = callbacks
 
-        if (info[20] != 0) {
+        if (info[20] != 0 && info[20] != diagLastErrorAfterClose) {
             recordAudit("oboe_stream_error_after_close", "Oboe error result=" + info[20])
         }
+        diagLastErrorAfterClose = info[20]
     }
 
     fun init(ctx: Context) { if (!::app.isInitialized) app = ctx.applicationContext }
