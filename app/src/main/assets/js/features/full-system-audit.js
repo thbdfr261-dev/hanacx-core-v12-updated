@@ -352,7 +352,7 @@
         result: oboe ? Number(oboe.xrunResult || 0) : null,
         actualSampleRate: oboe ? Number(oboe.actualSampleRate || 0) : null,
         actualChannelCount: oboe ? Number(oboe.actualChannelCount || 0) : null,
-        streamStateCode: oboe ? Number(oboe.streamStateCode || 0) : null,
+        streamLifecycleStateCode: oboe ? Number(oboe.streamLifecycleStateCode || 0) : null,
         currentBufferFrames: oboe ? Number(oboe.currentBufferFrames || 0) : null });
     var oboeStartFailure = !!(oboe && (Number(oboe.openResult || 0) !== 0 ||
       Number(oboe.startResult || 0) !== 0 || Number(oboe.errorAfterClose || 0) !== 0));
