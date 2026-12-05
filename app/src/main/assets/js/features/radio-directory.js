@@ -391,11 +391,13 @@
 
       function getVisibleRadioStations() {
         const r = state.radio;
-        if (r.country === 'FAV') {
-          const q = r.searchQuery.trim().toLowerCase();
-          return q ? r.favorites.filter(s => s.name.toLowerCase().includes(q) || (s.state || '').toLowerCase().includes(q)) : r.favorites;
-        }
-        return r.stations;
+        const source = r.country === 'FAV' ? r.favorites : r.stations;
+        const q = String(r.searchQuery || '').trim().toLowerCase();
+        if (!q) return source;
+        return source.filter(st => [
+          st && st.name, st && st.state, st && st.tags, st && st.codec,
+          st && st.countrycode, st && st.bitrate
+        ].some(value => String(value == null ? '' : value).toLowerCase().includes(q)));
       }
 
       function escapeHtml(str) {
