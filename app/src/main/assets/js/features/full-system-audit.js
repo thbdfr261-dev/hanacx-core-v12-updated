@@ -259,6 +259,7 @@
     // Take one final passive sample on manual audit/copy; no playback or setting command is issued.
     safe(passiveMonitorTick);
     var checks = [], app = stateRef(), audio = audioRef();
+    var radio = safe(function () { return window.AURA_RADIO && window.AURA_RADIO.S ? window.AURA_RADIO.S : null; }, null);
     var native = safe(function () { return window.HanacNative || null; }, null);
     var ns = native && typeof native.status === 'function' ? safe(function () { return parse(native.status()); }, null) : null;
     var nativeTrace = native && typeof native.auditReport === 'function' ? safe(function () { return parse(native.auditReport()); }, null) : null;
