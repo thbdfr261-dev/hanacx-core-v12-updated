@@ -181,6 +181,10 @@
       var webPlaying = !!(app && app.isPlaying && webExpected && media && mediaSrc &&
         !media.paused && !media.ended && !media.seeking);
       if (mediaSrc !== mediaProgress.src) {
+        // A new track/stream starts a fresh diagnostic epoch. Do not let a previous
+        // source's latched stall/buffering event suppress evidence for the new source.
+        monitorLatches['web-playback-stalled'] = false;
+        monitorLatches['web-media-buffering'] = false;
         mediaProgress = { src: mediaSrc, currentTime: media ? Number(media.currentTime || 0) : null,
           lastAdvanceAt: now, lastBufferAt: 0 };
       } else if (webPlaying) {
