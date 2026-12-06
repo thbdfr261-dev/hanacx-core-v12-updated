@@ -338,7 +338,9 @@ assert.ok(passiveReport.passiveMonitor.recentEvents.some(x => x.code === 'PCM_RI
 assert.ok(passiveReport.passiveMonitor.recentEvents.some(x => x.code === 'OBOE_HARDWARE_XRUN'),
   'passive monitor must separately capture hardware XRun counter increases');
 
-const nativeErrorAudit = fixture({ nativeMode: 'NATIVE', decoderAlive: false, outputOpen: false,
+// Keep the transport-health monitor clean here so this case isolates the injected
+// native diagnostic event instead of also generating synthetic missing-output/decoder errors.
+const nativeErrorAudit = fixture({ nativeMode: 'NATIVE', decoderAlive: true, outputOpen: true,
   errorCode: 'OBOE_OPEN_FAILED', nativeEvents: [
     { timeMs: 1000, event: 'decoder_error', category: 'DECODER', severity: 'ERROR',
       code: 'OBOE_OPEN_FAILED', detail: 'cannot open audio output', mode: 'NATIVE', playing: false },
