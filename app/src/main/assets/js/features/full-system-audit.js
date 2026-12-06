@@ -305,6 +305,10 @@
         event: event.type, detail: event.detail };
     });
     var diagnostics = nativeDiagnostics.concat(passiveDiagnostics, runtimeDiagnostics).slice(-100);
+    // Keep the global summary aggregated, but never let Web/Radio events contaminate
+    // the Native-only error inspector.
+    var nativeDiagnosticErrors = nativeDiagnostics.filter(function (event) { return event.severity === 'ERROR'; }).length;
+    var nativeDiagnosticWarnings = nativeDiagnostics.filter(function (event) { return event.severity === 'WARNING'; }).length;
     var diagnosticErrors = diagnostics.filter(function (event) { return event.severity === 'ERROR'; }).length;
     var diagnosticWarnings = diagnostics.filter(function (event) { return event.severity === 'WARNING'; }).length;
     var source = app && app.sourceType ? String(app.sourceType) : 'unknown';
@@ -497,11 +501,11 @@
       'Native decoder/output is inactive; route integrity is not sampled.');
     add('native.error_inspector', 'Playback & Routing', 'Native error inspector',
       !nativeTrace || !Array.isArray(nativeTrace.events) ? 'NOT_TESTED' :
-        (diagnosticErrors ? 'FAIL' : (diagnosticWarnings ? 'WARNING' : 'PASS')),
+        (nativeDiagnosticErrors ? 'FAIL' : (nativeDiagnosticWarnings ? 'WARNING' : 'PASS')),
       !nativeTrace || !Array.isArray(nativeTrace.events) ? 'Native diagnostic trace is unavailable.' :
-        ('Inspected ' + nativeEvents.length + ' native events; errors=' + diagnosticErrors +
-          ', warnings=' + diagnosticWarnings + '. This is event evidence, not proof of audible output.'),
-      { inspected: nativeEvents.length, errors: diagnosticErrors, warnings: diagnosticWarnings,
+        ('Inspected ' + nativeEvents.length + ' native events; errors=' + nativeDiagnosticErrors +
+          ', warnings=' + nativeDiagnosticWarnings + '. This is event evidence, not proof of audible output.'),
+      { inspected: nativeEvents.length, errors: nativeDiagnosticErrors, warnings: nativeDiagnosticWarnings,
         decoderAlive: ns && typeof ns.decoderAlive === 'boolean' ? ns.decoderAlive : null,
         outputOpen: ns && typeof ns.outputOpen === 'boolean' ? ns.outputOpen : null,
         pendingSeek: ns && typeof ns.pendingSeek === 'boolean' ? ns.pendingSeek : null,
