@@ -48,7 +48,8 @@ object PlaybackEngine {
             value.contains("error") || value.contains("failed") || value.contains("timeout") ||
                 value.contains("lost") || value.contains("crash") || value.contains("exception") ||
                 value.contains("buffer overflow") || value.contains("buffer_overflow") ||
-                value.contains("callback stalled") || value.contains("callback_stalled") -> "ERROR"
+                value.contains("callback stalled") || value.contains("callback_stalled") ||
+                value.contains("main_thread_stall") || value.contains("renderer_gone") -> "ERROR"
             value.contains("underrun") || value.contains("xrun") || value.contains("overrun") ||
                 value.contains("safety silence") || value.contains("fallback") ||
                 value.contains("ignored") || value.contains("interrupted") -> "WARNING"
