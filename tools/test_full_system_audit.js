@@ -353,6 +353,23 @@ assert.equal(nativeErrorAudit.diagnosticSummary.errors, 1);
 assert.equal(nativeErrorAudit.diagnosticSummary.warnings, 1);
 assert.equal(nativeErrorAudit.diagnostics[0].code, 'OBOE_OPEN_FAILED');
 assert.equal(nativeErrorAudit.checks.find(x => x.id === 'native.error_inspector').evidence.decoderAlive, false);
+
+// Radio/passive diagnostics remain visible in the global summary but must not
+// cause a false failure in the Native-only error inspector.
+const radioOnlyErrorAudit = fixture({ sourceType: 'stream', radioState: {
+  watchdogEnabled: true, stallCount: 0, lastStallAt: 0, lastRecoveryReason: 'error',
+  attempt: 2, offlineWait: false, failed: true
+} }).context.window.hxRunFullSystemAudit();
+const radioOnlyNativeCheck = radioOnlyErrorAudit.checks.find(x => x.id === 'native.error_inspector');
+assert.equal(radioOnlyNativeCheck.status, 'PASS',
+  'Radio recovery errors must not be misclassified as Native trace errors');
+assert.equal(radioOnlyNativeCheck.evidence.errors, 0);
+assert.equal(radioOnlyNativeCheck.evidence.warnings, 0);
+assert.equal(radioOnlyErrorAudit.diagnosticSummary.errors, 1,
+  'global diagnostic summary must continue to include the Radio recovery error');
+assert.ok(radioOnlyErrorAudit.diagnostics.some(x =>
+  x.category === 'RADIO' && x.code === 'RADIO_RECOVERY_EXHAUSTED' && x.severity === 'ERROR'),
+  'Radio recovery error must remain visible in global diagnostics');
 const noNativeTrace = fixture({ noBridge: true }).context.window.hxRunFullSystemAudit();
 assert.equal(noNativeTrace.checks.find(x => x.id === 'native.error_inspector').status, 'NOT_TESTED',
   'missing native trace must not be reported as a clean diagnostic pass');
