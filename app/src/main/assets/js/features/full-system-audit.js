@@ -558,7 +558,7 @@
           ', outputOpen=' + !!ns.outputOpen + ', callbacks=' + Number(oboe.callbacks || 0) +
           ', exclusiveFallbacks=' + Number(oboe.exclusiveFallbacks || 0) +
           ', formatFallbacks=' + Number(oboe.formatFallbacks || 0) + '.'),
-      { telemetry: oboe || { available: false }, startupPending: !ns.outputOpen &&
+      { telemetry: oboe || { available: false }, startupPending: !!ns && ns.outputOpen !== true &&
         !oboeStartFailure && !oboeStreamLostDuringPlay });
     add('native.decoder_lifecycle', 'Playback & Routing', 'Native decoder lifecycle',
       !nativeActive ? 'NOT_TESTED' : (ns.decoderAlive === false ? 'FAIL' : 'PASS'),
