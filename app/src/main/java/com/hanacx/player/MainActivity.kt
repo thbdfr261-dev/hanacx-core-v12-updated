@@ -3,6 +3,9 @@ package com.hanacx.player
 import android.Manifest
 import android.annotation.SuppressLint
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.content.Intent
@@ -29,6 +32,12 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.WebViewAssetLoader
+import android.webkit.RenderProcessGoneDetail
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import com.hanacx.player.audio.PlaybackEngine
 
 /** Hosts the AURA OS web app (assets/index.html) in a WebView, served over https so AudioWorklet works. */
@@ -40,6 +49,44 @@ class MainActivity : AppCompatActivity() {
     private var webStatusInsetPx = 0f
     private var webNavigationInsetPx = 0f
     private val shownAt = System.currentTimeMillis()
+
+    // Foreground-only watchdog: a background thread checks whether the Main Looper
+    // continues to acknowledge lightweight heartbeat posts. It never touches audio.
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val mainThreadHeartbeat = AtomicLong(0L)
+    private val mainThreadStallReported = AtomicBoolean(false)
+    @Volatile private var watchdogForeground = false
+    private var mainThreadWatchdog: ScheduledExecutorService? = null
+    private val mainThreadHeartbeatRunnable = object : Runnable {
+        override fun run() {
+            if (!watchdogForeground || isFinishing) return
+            mainThreadHeartbeat.set(SystemClock.uptimeMillis())
+            mainHandler.postDelayed(this, 1000L)
+        }
+    }
+
+    private fun startMainThreadWatchdog() {
+        if (mainThreadWatchdog != null) return
+        mainThreadWatchdog = Executors.newSingleThreadScheduledExecutor { task ->
+            Thread(task, "HANAC-X-Main-Watchdog").apply { isDaemon = true }
+        }
+        mainThreadWatchdog?.scheduleAtFixedRate({
+            if (!watchdogForeground) return@scheduleAtFixedRate
+            val now = SystemClock.uptimeMillis()
+            val last = mainThreadHeartbeat.get()
+            val delayedMs = if (last > 0L) now - last else 0L
+            if (last > 0L && delayedMs >= 6000L) {
+                if (mainThreadStallReported.compareAndSet(false, true)) {
+                    PlaybackEngine.recordAudit("webview_main_thread_stall",
+                        "Main Looper heartbeat delayed by " + delayedMs + " ms while activity was foreground-resumed")
+                }
+            } else if (last > 0L) {
+                mainThreadStallReported.set(false)
+            }
+        }, 2L, 2L, TimeUnit.SECONDS)
+        PlaybackEngine.recordAudit("main_thread_watchdog_started",
+            "Foreground Main Looper heartbeat watchdog installed; threshold=6000ms")
+    }
 
     private fun applyWebInsets() {
         if (!::web.isInitialized) return
@@ -119,6 +166,7 @@ class MainActivity : AppCompatActivity() {
             addView(web, lp())
             addView(cover, lp())
         })
+        startMainThreadWatchdog()
         ViewCompat.requestApplyInsets(web)
 
         web.addJavascriptInterface(HanacBridge(applicationContext, object : HanacBridge.Host {
@@ -162,6 +210,14 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                PlaybackEngine.recordAudit("webview_renderer_gone",
+                    "didCrash=" + detail.didCrash() + " priorityAtExit=" + detail.rendererPriorityAtExit())
+                // The renderer is already gone. Keep the Android activity alive and preserve
+                // the event for the audit instead of silently losing the diagnostic evidence.
+                return true
+            }
+
             override fun onPageFinished(view: WebView, url: String) {
                 PlaybackEngine.recordAudit("webview_page_finished", "main page load completed")
                 applyWebInsets()
@@ -171,6 +227,9 @@ class MainActivity : AppCompatActivity() {
                 }, wait)
             }
         }
+
+        PlaybackEngine.recordAudit("webview_renderer_monitor_installed",
+            "WebView onRenderProcessGone callback installed")
 
         web.webChromeClient = object : WebChromeClient() {
             override fun onShowFileChooser(
@@ -200,8 +259,26 @@ class MainActivity : AppCompatActivity() {
         else web.restoreState(savedInstanceState)
     }
 
+    override fun onResume() {
+        super.onResume()
+        watchdogForeground = true
+        mainThreadHeartbeat.set(SystemClock.uptimeMillis())
+        mainHandler.removeCallbacks(mainThreadHeartbeatRunnable)
+        mainHandler.post(mainThreadHeartbeatRunnable)
+    }
+
+    override fun onPause() {
+        watchdogForeground = false
+        mainHandler.removeCallbacks(mainThreadHeartbeatRunnable)
+        super.onPause()
+    }
+
     override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); web.saveState(outState) }
     override fun onDestroy() {
+        watchdogForeground = false
+        mainHandler.removeCallbacks(mainThreadHeartbeatRunnable)
+        mainThreadWatchdog?.shutdownNow()
+        mainThreadWatchdog = null
         PlaybackEngine.web = null                                // the page is going away: nothing to command any more
         if (isFinishing && PlaybackEngine.mode == PlaybackEngine.Mode.WEB) PlaybackEngine.endSession()
         (web.parent as? ViewGroup)?.removeView(web); web.destroy(); super.onDestroy()
