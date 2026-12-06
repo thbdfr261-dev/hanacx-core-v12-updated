@@ -246,7 +246,10 @@
         monitorOnce('radio-recovery-failed', !!radio.failed,
           'RADIO', 'ERROR', 'RADIO_RECOVERY_EXHAUSTED',
           'Radio stream recovery attempts were exhausted; user action is required.',
-          { attempt: Number(radio.attempt || 0), lastRecoveryReason: String(radio.lastRecoveryReason || '') });
+          { attempt: Number(radio.attempt || 0), lastRecoveryReason: String(radio.lastRecoveryReason || ''),
+            mediaErrorCode: media && media.error ? Number(media.error.code || 0) : 0,
+            mediaReadyState: media ? Number(media.readyState || 0) : 0,
+            mediaNetworkState: media ? Number(media.networkState || 0) : 0 });
       } else {
         radioStallSeen = 0;
         monitorOnce('radio-offline', false, 'RADIO', 'WARNING', 'RADIO_NETWORK_OFFLINE', '', {});
@@ -747,13 +750,21 @@
       !monitorTimerAvailable || !media ? 'Web timer or media element is unavailable; playback progress cannot be watched in this runtime.' :
         'Monitors currentTime progress only while file/stream playback is intended, media is ready, and no seek/end transition is active; threshold=8 seconds.',
       { enabled: monitorTimerAvailable && !!media, thresholdMs: 8000, currentTime: media ? Number(media.currentTime || 0) : null });
+    var radioRecoveryEvents = monitorEvents.filter(function (x) {
+      return x && x.category === 'RADIO' && x.code === 'RADIO_RECOVERY_EXHAUSTED';
+    });
+    var radioCurrentlyFailed = !!(radio && radio.failed);
+    var radioRecoveryHistory = radioRecoveryEvents.slice(-5);
     add('hang.radio_stream_stall_monitor', 'Hang & Responsiveness', 'Radio stream recovery watchdog telemetry',
-      !radioWatchdogAvailable ? 'NOT_TESTED' : (radio && radio.failed ? 'WARNING' : 'PASS'),
+      !radioWatchdogAvailable ? 'NOT_TESTED' : (radioCurrentlyFailed || radioRecoveryEvents.length ? 'WARNING' : 'PASS'),
       !radioWatchdogAvailable ? 'Radio recovery watchdog telemetry is not exposed.' :
-        'Uses the existing Radio stream watchdog; this audit observes stall count, offline state and exhausted recovery without triggering reconnect.',
+        (radioCurrentlyFailed ? 'Radio recovery is currently exhausted and requires user action.' :
+          (radioRecoveryEvents.length ? 'One or more Radio recovery attempts were exhausted earlier in this app session; current failure state may have recovered.' :
+            'Uses the existing Radio stream watchdog; this audit observes stall count, offline state and exhausted recovery without triggering reconnect.')),
       { enabled: radioWatchdogAvailable, stallCount: Number(radio && radio.stallCount || 0),
         lastStallAt: Number(radio && radio.lastStallAt || 0), attempt: Number(radio && radio.attempt || 0),
-        offlineWait: !!(radio && radio.offlineWait), failed: !!(radio && radio.failed) });
+        offlineWait: !!(radio && radio.offlineWait), failed: radioCurrentlyFailed,
+        recoveryExhaustedEvents: radioRecoveryEvents.length, recentRecoveryFailures: radioRecoveryHistory });
     add('hang.android_main_thread_watchdog', 'Hang & Responsiveness', 'Android Main Looper watchdog',
       !mainThreadWatchdogInstalled ? 'NOT_TESTED' : (mainThreadStalls.length ? 'WARNING' : 'PASS'),
       !mainThreadWatchdogInstalled ? 'Native foreground Main Looper watchdog has not reported installation in this app session.' :
