@@ -188,7 +188,14 @@ class MainActivity : AppCompatActivity() {
         LibraryStore.rescanAsync(applicationContext) { notifyLibrary(it) }   // warm the map from granted folders at startup
         PlaybackEngine.web = object : PlaybackEngine.WebControl {
             override fun cmd(name: String) {
-                web.post { web.evaluateJavascript("window.HanacNative&&HanacNative._cmd('$name')", null) }
+                // A command may already be queued when onRenderProcessGone clears the bridge.
+                if (rendererGone) return
+                web.post {
+                    if (!rendererGone) {
+                        try { web.evaluateJavascript("window.HanacNative&&HanacNative._cmd('$name')", null) }
+                        catch (_: Exception) { /* renderer may have exited between the guard and dispatch */ }
+                    }
+                }
             }
         }
 
@@ -228,7 +235,6 @@ class MainActivity : AppCompatActivity() {
                 fileCb?.onReceiveValue(null)
                 fileCb = null
                 PlaybackEngine.web = null
-                try { view.stopLoading() } catch (_: Exception) {}
                 (view.parent as? ViewGroup)?.removeView(view)
                 try { view.destroy() } catch (_: Exception) {}
                 if (::cover.isInitialized) cover.visibility = View.GONE
