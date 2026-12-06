@@ -633,8 +633,10 @@ assert.ok(mainActivity.includes('startMainThreadWatchdog') &&
   mainActivity.includes('PlaybackEngine.auditReportJson()') &&
   mainActivity.includes('คัดลอกหลักฐาน JSON') &&
   playbackEngine.includes('value.contains("main_thread_stall")') &&
-  playbackEngine.includes('value.contains("renderer_gone")'),
-  'Android must dispose a dead WebView renderer, preserve the native playback engine, expose JSON evidence export, and classify hang events as errors');
+  playbackEngine.includes('value.contains("renderer_gone")') &&
+  playbackEngine.includes('value.contains("main_thread_stall") -> "ANDROID_MAIN_THREAD_STALL"') &&
+  playbackEngine.includes('value.contains("renderer_gone") -> "WEBVIEW_RENDERER_GONE"'),
+  'Android must dispose a dead WebView renderer, preserve the native playback engine, expose JSON evidence export, and classify hang events with precise error codes');
 assert.ok(radioRecovery.includes('watchdogEnabled: true') &&
   radioRecovery.includes('stallCount: 0') && radioRecovery.includes('lastStallAt') &&
   radioRecovery.includes('lastWatchdogAt') && radioRecovery.includes('monitorSnapshot'),
