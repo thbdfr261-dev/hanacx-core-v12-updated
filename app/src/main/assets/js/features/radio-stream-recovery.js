@@ -4,7 +4,9 @@
   const LIVE = 'LIVE STREAMING TO DSP';
   const S = { intent: false, base: '', variants: [], attempt: 0, timer: 0, offlineWait: false, failed: false, needGesture: false,
               lastOwnSrc: '', lastT: 0, stallSince: 0, healthy: 0, pausedAt: 0, endedAt: 0, status: null, announced: false,
-              played: false, fakeStall: 0, noWatch: false, selfChange: false };
+              played: false, fakeStall: 0, noWatch: false, selfChange: false,
+              watchdogEnabled: true, lastWatchdogAt: 0, stallCount: 0, lastStallAt: 0,
+              lastRecoveryReason: '', lastRecoveryAt: 0 };
   const A = () => (typeof hxAudio !== 'undefined' && hxAudio && hxAudio.audioEl) || null;
   const isStream = () => typeof state !== 'undefined' && state && state.sourceType === 'stream';
   const active = () => isStream() && S.intent && !S.failed && !S.needGesture;
@@ -50,6 +52,9 @@
   }
   function reconnect(why) {
     if (!active() || S.timer) return;
+    S.lastRecoveryReason = String(why || 'unknown');
+    S.lastRecoveryAt = Date.now();
+    if (why === 'stall') { S.stallCount++; S.lastStallAt = S.lastRecoveryAt; }
     const a = A();
     if (!navigator.onLine) { S.offlineWait = true; badge('OFFLINE — WAITING'); return; }
     if (S.attempt >= limit()) return fail();
@@ -109,6 +114,7 @@
     try { if (hxAudio.ctx && hxAudio.ctx.state !== 'running' && !a.paused) hxAudio.ctx.resume().catch(() => {}); } catch (_) {}
     if (!active() || S.timer) return;
     const now = Date.now(), t = a.currentTime;
+    S.lastWatchdogAt = now;
     if (!a.paused && a.readyState >= 2 && t > S.lastT + 0.05) {
       S.lastT = t; S.stallSince = 0; S.healthy++;
       if (S.healthy >= 15 && S.attempt > 0) {                      // เสถียรแล้ว: รีเซ็ตตัวนับ + จำ URL ที่ใช้ได้ไว้ก่อน
@@ -157,5 +163,14 @@
   let bound = false;
   const tryBind = () => { const a = A(); if (a && !bound) { bound = true; bind(a); } };
   tryBind(); const iv = setInterval(() => { tryBind(); if (bound) clearInterval(iv); }, 500);
-  window.AURA_RADIO = { S, retry, reconnect };
+  window.AURA_RADIO = {
+    S, retry, reconnect,
+    monitorSnapshot: () => ({
+      enabled: S.watchdogEnabled, intent: S.intent, active: active(), failed: S.failed,
+      offlineWait: S.offlineWait, needGesture: S.needGesture, attempt: S.attempt,
+      stallCount: S.stallCount, lastStallAt: S.lastStallAt,
+      lastWatchdogAt: S.lastWatchdogAt, lastRecoveryAt: S.lastRecoveryAt,
+      lastRecoveryReason: S.lastRecoveryReason
+    })
+  };
 })();

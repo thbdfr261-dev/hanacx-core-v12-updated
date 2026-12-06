@@ -58,6 +58,8 @@
   // Passive deep monitor. Reads state only; never changes transport, DSP, focus or permissions.
   var monitorEvents = [], monitorPrevious = null, monitorTicks = 0, monitorTimerAvailable = false;
   var monitorStallTicks = 0, monitorStallReported = false, monitorLatches = Object.create(null);
+  var mediaProgress = { src: '', currentTime: null, lastAdvanceAt: 0, lastBufferAt: 0 };
+  var radioStallSeen = 0;
   function monitorRecord(category, severity, code, detail, evidence) {
     monitorEvents.push({ time: new Date().toISOString(), category: category, severity: severity,
       code: code, event: code, detail: String(detail || '').slice(0, 420), evidence: evidence || {} });
@@ -70,6 +72,7 @@
     } else if (!active) monitorLatches[key] = false;
   }
   function passiveMonitorTick() {
+    if (safe(function () { return !!document.hidden; }, false)) return;
     monitorTicks++;
     var app = stateRef(), audio = audioRef();
     var native = safe(function () { return window.HanacNative || null; }, null);
@@ -77,6 +80,8 @@
       ? safe(function () { return parse(native.status()); }, null) : null;
     var media = audio && audio.audioEl ? audio.audioEl : null;
     var ctx = audio && audio.ctx ? audio.ctx : null;
+    var now = Date.now();
+    var radio = safe(function () { return window.AURA_RADIO && window.AURA_RADIO.S ? window.AURA_RADIO.S : null; }, null);
 
     if (status && status.mode === 'NATIVE') {
       var oboe = status.oboeDiagnostics || {};
@@ -168,6 +173,88 @@
         outputOpen: false, decoderAlive: false } : null;
       monitorStallTicks = 0;
       monitorStallReported = false;
+
+      // Web playback watchdog: require sustained transport intent, a ready media pipeline,
+      // and no seek/end transition before calling a stationary currentTime a stall.
+      var webExpected = !!(app && (app.sourceType === 'file' || app.sourceType === 'stream'));
+      var mediaSrc = media ? String(media.currentSrc || media.src || '') : '';
+      var webPlaying = !!(app && app.isPlaying && webExpected && media && mediaSrc &&
+        !media.paused && !media.ended && !media.seeking);
+      if (mediaSrc !== mediaProgress.src) {
+        // A new track/stream starts a fresh diagnostic epoch. Do not let a previous
+        // source's latched stall/buffering event suppress evidence for the new source.
+        monitorLatches['web-playback-stalled'] = false;
+        monitorLatches['web-media-buffering'] = false;
+        mediaProgress = { src: mediaSrc, currentTime: media ? Number(media.currentTime || 0) : null,
+          lastAdvanceAt: now, lastBufferAt: 0 };
+      } else if (webPlaying) {
+        var currentTime = Number(media.currentTime || 0);
+        if (mediaProgress.currentTime == null || currentTime > mediaProgress.currentTime + 0.15) {
+          mediaProgress.currentTime = currentTime;
+          mediaProgress.lastAdvanceAt = now;
+          monitorOnce('web-playback-stalled', false, 'WEB_MEDIA', 'ERROR', 'WEB_PLAYBACK_STALLED', '', {});
+        } else if (currentTime < mediaProgress.currentTime - 0.25) {
+          // A deliberate seek/backward jump establishes a fresh progress baseline.
+          mediaProgress.currentTime = currentTime;
+          mediaProgress.lastAdvanceAt = now;
+        }
+        // HAVE_CURRENT_DATA (2) can be normal for live streams; only classify as
+        // buffering when even the current frame/data is unavailable.
+        var buffered = Number(media.readyState || 0) < 2;
+        if (buffered) {
+          if (!mediaProgress.lastBufferAt) mediaProgress.lastBufferAt = now;
+          monitorOnce('web-media-buffering', now - mediaProgress.lastBufferAt >= 12000,
+            'WEB_MEDIA', 'WARNING', 'WEB_MEDIA_BUFFERING_TIMEOUT',
+            'Media remained below HAVE_FUTURE_DATA while playback intent stayed active.',
+            { readyState: Number(media.readyState || 0), networkState: Number(media.networkState || 0),
+              bufferingMs: now - mediaProgress.lastBufferAt });
+        } else {
+          mediaProgress.lastBufferAt = 0;
+          monitorOnce('web-media-buffering', false, 'WEB_MEDIA', 'WARNING', 'WEB_MEDIA_BUFFERING_TIMEOUT', '', {});
+          var stalledMs = now - Number(mediaProgress.lastAdvanceAt || now);
+          var nearEnd = Number.isFinite(Number(media.duration)) && Number(media.duration) > 0 &&
+            Number(media.duration) - currentTime < 0.75;
+          monitorOnce('web-playback-stalled', stalledMs >= 8000 && !nearEnd,
+            'WEB_MEDIA', 'ERROR', 'WEB_PLAYBACK_STALLED',
+            'Playback intent remained active and media currentTime did not advance for at least 8 seconds.',
+            { sourceType: String(app.sourceType || 'unknown'), currentTime: currentTime,
+              stalledMs: stalledMs, readyState: Number(media.readyState || 0),
+              networkState: Number(media.networkState || 0), seeking: !!media.seeking });
+        }
+      } else {
+        mediaProgress.currentTime = media ? Number(media.currentTime || 0) : null;
+        mediaProgress.lastAdvanceAt = now;
+        mediaProgress.lastBufferAt = 0;
+        monitorOnce('web-playback-stalled', false, 'WEB_MEDIA', 'ERROR', 'WEB_PLAYBACK_STALLED', '', {});
+        monitorOnce('web-media-buffering', false, 'WEB_MEDIA', 'WARNING', 'WEB_MEDIA_BUFFERING_TIMEOUT', '', {});
+      }
+
+      // Radio recovery already owns reconnect policy; this monitor only records its evidence.
+      if (app && app.sourceType === 'stream' && radio) {
+        var stalls = Number(radio.stallCount || 0);
+        if (stalls > radioStallSeen) {
+          monitorRecord('RADIO', 'WARNING', 'RADIO_STREAM_STALL',
+            'Radio recovery watchdog detected a stalled stream; recovery policy remains in control.',
+            { stallCount: stalls, lastStallAt: Number(radio.lastStallAt || 0),
+              recoveryReason: String(radio.lastRecoveryReason || ''), attempt: Number(radio.attempt || 0) });
+          radioStallSeen = stalls;
+        }
+        monitorOnce('radio-offline', !!radio.offlineWait,
+          'RADIO', 'WARNING', 'RADIO_NETWORK_OFFLINE',
+          'Radio stream is waiting for network connectivity.',
+          { offlineWait: !!radio.offlineWait, attempt: Number(radio.attempt || 0) });
+        monitorOnce('radio-recovery-failed', !!radio.failed,
+          'RADIO', 'ERROR', 'RADIO_RECOVERY_EXHAUSTED',
+          'Radio stream recovery attempts were exhausted; user action is required.',
+          { attempt: Number(radio.attempt || 0), lastRecoveryReason: String(radio.lastRecoveryReason || ''),
+            mediaErrorCode: media && media.error ? Number(media.error.code || 0) : 0,
+            mediaReadyState: media ? Number(media.readyState || 0) : 0,
+            mediaNetworkState: media ? Number(media.networkState || 0) : 0 });
+      } else {
+        radioStallSeen = 0;
+        monitorOnce('radio-offline', false, 'RADIO', 'WARNING', 'RADIO_NETWORK_OFFLINE', '', {});
+        monitorOnce('radio-recovery-failed', false, 'RADIO', 'ERROR', 'RADIO_RECOVERY_EXHAUSTED', '', {});
+      }
     }
   }
   safe(function () {
@@ -176,13 +263,26 @@
       monitorTimerAvailable = true;
     }
     if (document && typeof document.addEventListener === 'function')
-      document.addEventListener('visibilitychange', passiveMonitorTick);
+      document.addEventListener('visibilitychange', function () {
+        // WebView timers may be heavily throttled in the background. Reset time-based
+        // baselines on both edges so elapsed wall time is never misreported as a stall.
+        monitorPrevious = null;
+        monitorStallTicks = 0;
+        monitorStallReported = false;
+        var now = Date.now(), audio = audioRef(), media = audio && audio.audioEl ? audio.audioEl : null;
+        mediaProgress.src = media ? String(media.currentSrc || media.src || '') : '';
+        mediaProgress.currentTime = media ? Number(media.currentTime || 0) : null;
+        mediaProgress.lastAdvanceAt = now;
+        mediaProgress.lastBufferAt = 0;
+        if (!safe(function () { return !!document.hidden; }, false)) passiveMonitorTick();
+      });
   });
 
   function runAudit() {
     // Take one final passive sample on manual audit/copy; no playback or setting command is issued.
     safe(passiveMonitorTick);
     var checks = [], app = stateRef(), audio = audioRef();
+    var radio = safe(function () { return window.AURA_RADIO && window.AURA_RADIO.S ? window.AURA_RADIO.S : null; }, null);
     var native = safe(function () { return window.HanacNative || null; }, null);
     var ns = native && typeof native.status === 'function' ? safe(function () { return parse(native.status()); }, null) : null;
     var nativeTrace = native && typeof native.auditReport === 'function' ? safe(function () { return parse(native.auditReport()); }, null) : null;
@@ -208,6 +308,10 @@
         event: event.type, detail: event.detail };
     });
     var diagnostics = nativeDiagnostics.concat(passiveDiagnostics, runtimeDiagnostics).slice(-100);
+    // Keep the global summary aggregated, but never let Web/Radio events contaminate
+    // the Native-only error inspector.
+    var nativeDiagnosticErrors = nativeDiagnostics.filter(function (event) { return event.severity === 'ERROR'; }).length;
+    var nativeDiagnosticWarnings = nativeDiagnostics.filter(function (event) { return event.severity === 'WARNING'; }).length;
     var diagnosticErrors = diagnostics.filter(function (event) { return event.severity === 'ERROR'; }).length;
     var diagnosticWarnings = diagnostics.filter(function (event) { return event.severity === 'WARNING'; }).length;
     var source = app && app.sourceType ? String(app.sourceType) : 'unknown';
@@ -400,11 +504,11 @@
       'Native decoder/output is inactive; route integrity is not sampled.');
     add('native.error_inspector', 'Playback & Routing', 'Native error inspector',
       !nativeTrace || !Array.isArray(nativeTrace.events) ? 'NOT_TESTED' :
-        (diagnosticErrors ? 'FAIL' : (diagnosticWarnings ? 'WARNING' : 'PASS')),
+        (nativeDiagnosticErrors ? 'FAIL' : (nativeDiagnosticWarnings ? 'WARNING' : 'PASS')),
       !nativeTrace || !Array.isArray(nativeTrace.events) ? 'Native diagnostic trace is unavailable.' :
-        ('Inspected ' + nativeEvents.length + ' native events; errors=' + diagnosticErrors +
-          ', warnings=' + diagnosticWarnings + '. This is event evidence, not proof of audible output.'),
-      { inspected: nativeEvents.length, errors: diagnosticErrors, warnings: diagnosticWarnings,
+        ('Inspected ' + nativeEvents.length + ' native events; errors=' + nativeDiagnosticErrors +
+          ', warnings=' + nativeDiagnosticWarnings + '. This is event evidence, not proof of audible output.'),
+      { inspected: nativeEvents.length, errors: nativeDiagnosticErrors, warnings: nativeDiagnosticWarnings,
         decoderAlive: ns && typeof ns.decoderAlive === 'boolean' ? ns.decoderAlive : null,
         outputOpen: ns && typeof ns.outputOpen === 'boolean' ? ns.outputOpen : null,
         pendingSeek: ns && typeof ns.pendingSeek === 'boolean' ? ns.pendingSeek : null,
@@ -461,7 +565,7 @@
           ', outputOpen=' + !!ns.outputOpen + ', callbacks=' + Number(oboe.callbacks || 0) +
           ', exclusiveFallbacks=' + Number(oboe.exclusiveFallbacks || 0) +
           ', formatFallbacks=' + Number(oboe.formatFallbacks || 0) + '.'),
-      { telemetry: oboe || { available: false }, startupPending: !ns.outputOpen &&
+      { telemetry: oboe || { available: false }, startupPending: !!ns && ns.outputOpen !== true &&
         !oboeStartFailure && !oboeStreamLostDuringPlay });
     add('native.decoder_lifecycle', 'Playback & Routing', 'Native decoder lifecycle',
       !nativeActive ? 'NOT_TESTED' : (ns.decoderAlive === false ? 'FAIL' : 'PASS'),
@@ -636,6 +740,44 @@
       loadMs !== null && loadMs >= 0 ? 'PASS' : 'NOT_TESTED',
       loadMs !== null ? 'Page load event completed in ' + loadMs + ' ms.' : 'Navigation timing unavailable.',
       { loadMs: loadMs, readyState: safe(function () { return document.readyState; }, 'unknown') });
+    var radioWatchdogAvailable = !!safe(function () { return window.AURA_RADIO && window.AURA_RADIO.S && window.AURA_RADIO.S.watchdogEnabled; }, false);
+    var mainThreadWatchdogInstalled = nativeEvents.some(function (x) { return x && x.event === 'main_thread_watchdog_started'; });
+    var rendererMonitorInstalled = nativeEvents.some(function (x) { return x && x.event === 'webview_renderer_monitor_installed'; });
+    var mainThreadStalls = nativeEvents.filter(function (x) { return x && x.event === 'webview_main_thread_stall'; });
+    var rendererExits = nativeEvents.filter(function (x) { return x && x.event === 'webview_renderer_gone'; });
+    add('hang.web_playback_stall_monitor', 'Hang & Responsiveness', 'Web playback progress watchdog',
+      !monitorTimerAvailable || !media ? 'NOT_TESTED' : 'PASS',
+      !monitorTimerAvailable || !media ? 'Web timer or media element is unavailable; playback progress cannot be watched in this runtime.' :
+        'Monitors currentTime progress only while file/stream playback is intended, media is ready, and no seek/end transition is active; threshold=8 seconds.',
+      { enabled: monitorTimerAvailable && !!media, thresholdMs: 8000, currentTime: media ? Number(media.currentTime || 0) : null });
+    var radioRecoveryEvents = monitorEvents.filter(function (x) {
+      return x && x.category === 'RADIO' && x.code === 'RADIO_RECOVERY_EXHAUSTED';
+    });
+    var radioCurrentlyFailed = !!(radio && radio.failed);
+    var radioRecoveryHistory = radioRecoveryEvents.slice(-5);
+    add('hang.radio_stream_stall_monitor', 'Hang & Responsiveness', 'Radio stream recovery watchdog telemetry',
+      !radioWatchdogAvailable ? 'NOT_TESTED' : (radioCurrentlyFailed || radioRecoveryEvents.length ? 'WARNING' : 'PASS'),
+      !radioWatchdogAvailable ? 'Radio recovery watchdog telemetry is not exposed.' :
+        (radioCurrentlyFailed ? 'Radio recovery is currently exhausted and requires user action.' :
+          (radioRecoveryEvents.length ? 'One or more Radio recovery attempts were exhausted earlier in this app session; current failure state may have recovered.' :
+            'Uses the existing Radio stream watchdog; this audit observes stall count, offline state and exhausted recovery without triggering reconnect.')),
+      { enabled: radioWatchdogAvailable, stallCount: Number(radio && radio.stallCount || 0),
+        lastStallAt: Number(radio && radio.lastStallAt || 0), attempt: Number(radio && radio.attempt || 0),
+        offlineWait: !!(radio && radio.offlineWait), failed: radioCurrentlyFailed,
+        recoveryExhaustedEvents: radioRecoveryEvents.length, recentRecoveryFailures: radioRecoveryHistory });
+    add('hang.android_main_thread_watchdog', 'Hang & Responsiveness', 'Android Main Looper watchdog',
+      !mainThreadWatchdogInstalled ? 'NOT_TESTED' : (mainThreadStalls.length ? 'WARNING' : 'PASS'),
+      !mainThreadWatchdogInstalled ? 'Native foreground Main Looper watchdog has not reported installation in this app session.' :
+        (mainThreadStalls.length ? mainThreadStalls.length + ' Main Looper stall event(s) recorded.' :
+          'Foreground Main Looper heartbeat watchdog is installed; no stall event is present in the retained native trace.'),
+      { installed: mainThreadWatchdogInstalled, recentStalls: mainThreadStalls.slice(-5) });
+    add('hang.webview_renderer_monitor', 'Hang & Responsiveness', 'WebView renderer exit monitor',
+      !rendererMonitorInstalled ? 'NOT_TESTED' : (rendererExits.length ? 'WARNING' : 'PASS'),
+      !rendererMonitorInstalled ? 'WebView renderer lifecycle callback is not confirmed in the native trace.' :
+        (rendererExits.length ? rendererExits.length + ' renderer exit event(s) recorded.' :
+          'Renderer lifecycle callback is installed; no renderer exit is present in the retained native trace.'),
+      { installed: rendererMonitorInstalled, recentExits: rendererExits.slice(-5) });
+
     add('performance.long_tasks', 'Performance & Stability', 'Main-thread long tasks',
       !uiMetrics.longTaskSupported ? 'NOT_TESTED' : (uiMetrics.longTaskCount ? 'WARNING' : 'PASS'),
       !uiMetrics.longTaskSupported ? 'Long-task PerformanceObserver is unavailable in this WebView.' :
@@ -710,13 +852,13 @@
     var overall = counts.FAIL ? 'FAIL' : (counts.WARNING ? 'WARNING' : (counts.NOT_TESTED ? 'PARTIAL' : 'PASS'));
     var report = {
       product: 'HANAC-X Deep Audio & Full System Diagnostics',
-      schemaVersion: 4,
+      schemaVersion: 5,
       generatedAt: new Date().toISOString(),
       overall: overall,
       summary: { total: checks.length, pass: counts.PASS, warning: counts.WARNING, fail: counts.FAIL, notTested: counts.NOT_TESTED },
       coverage: ['Application & UI', 'UI Rendering & Experience', 'Music Library', 'Radio', 'Playback & Routing',
         'Oboe & Native Callback', 'DSP & Sound Lab', 'Android Integration', 'Settings & Persistence',
-        'Performance & Stability', 'Security & Privacy', 'Build & Release'],
+        'Performance & Stability', 'Hang & Responsiveness', 'Security & Privacy', 'Build & Release'],
       environment: {
         protocol: safe(function () { return location.protocol; }, 'unknown'),
         secureContext: safe(function () { return !!window.isSecureContext; }, false),
@@ -752,6 +894,18 @@
       diagnostics: diagnostics,
       passiveMonitor: { enabled: monitorTimerAvailable, ticks: monitorTicks, retainedEvents: monitorEvents.length,
         recentEvents: monitorEvents.slice(-60) },
+      hangMonitors: {
+        webPlayback: { enabled: monitorTimerAvailable, thresholdMs: 8000,
+          lastAdvanceAt: mediaProgress.lastAdvanceAt || null, currentTime: mediaProgress.currentTime },
+        radio: { enabled: !!safe(function () { return window.AURA_RADIO && window.AURA_RADIO.S && window.AURA_RADIO.S.watchdogEnabled; }, false),
+          stallCount: Number(safe(function () { return window.AURA_RADIO.S.stallCount || 0; }, 0)),
+          lastStallAt: Number(safe(function () { return window.AURA_RADIO.S.lastStallAt || 0; }, 0)),
+          recoveryReason: String(safe(function () { return window.AURA_RADIO.S.lastRecoveryReason || ''; }, '')) },
+        androidMainThread: { installed: nativeEvents.some(function (x) { return x && x.event === 'main_thread_watchdog_started'; }),
+          stalls: nativeEvents.filter(function (x) { return x && x.event === 'webview_main_thread_stall'; }).slice(-10) },
+        webViewRenderer: { installed: nativeEvents.some(function (x) { return x && x.event === 'webview_renderer_monitor_installed'; }),
+          exits: nativeEvents.filter(function (x) { return x && x.event === 'webview_renderer_gone'; }).slice(-10) }
+      },
       diagnosticSummary: { errors: diagnosticErrors, warnings: diagnosticWarnings,
         nativeEventsInspected: nativeEvents.length, passiveEventsInspected: monitorEvents.length,
         runtimeEventsInspected: runtimeEvents.length },
@@ -762,6 +916,10 @@
         'Radio endpoint reachability and physical speaker/DAC/Bluetooth output require manual testing.',
         'Build/CI and full source review must be checked against the exact repository commit outside the APK.',
         'The passive monitor samples every 2.5 seconds while WebView timers are allowed to run; background timer throttling can create gaps.',
+        'Web media stall detection requires active playback intent, a ready non-seeking media element, and 8 seconds without currentTime progress; it cannot prove audible output.',
+        'Android Main Looper watchdog runs only while the activity is foreground-resumed and reports delay evidence, not a thread dump or definitive ANR diagnosis.',
+        'WebView renderer exit is observable only when Android invokes onRenderProcessGone; this monitor records the event and does not automatically rebuild the WebView.',
+        'Radio recovery already performs its own stream watchdog/reconnect; the new audit layer only records its stall/offline/exhausted evidence and does not initiate reconnects.',
         'JVM crash evidence covers uncaught Java/Kotlin exceptions only; native tombstones/SIGSEGV details are not readable by this app-level audit.',
         'Output-device inventory is not proof of the active physical route; audible output still requires a device listening test.',
         'No PCM, raw audio, microphone samples, file names, or file contents are collected.'
@@ -786,7 +944,7 @@
       live.textContent = monitor.enabled
         ? 'AUTO MONITOR ACTIVE · samples=' + Number(monitor.ticks || 0) +
           ' · retained events=' + Number(monitor.retainedEvents || 0) +
-          ' · samples every 2.5 s while WebView timers are active'
+          ' · Web playback / Radio / Android Main Looper / WebView renderer monitors · foreground/background timer limits apply'
         : 'AUTO MONITOR TIMER UNAVAILABLE · manual Snapshot only';
     }
     if (summary) {

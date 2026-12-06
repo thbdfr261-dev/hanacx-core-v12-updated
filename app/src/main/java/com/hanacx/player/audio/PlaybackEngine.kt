@@ -48,7 +48,8 @@ object PlaybackEngine {
             value.contains("error") || value.contains("failed") || value.contains("timeout") ||
                 value.contains("lost") || value.contains("crash") || value.contains("exception") ||
                 value.contains("buffer overflow") || value.contains("buffer_overflow") ||
-                value.contains("callback stalled") || value.contains("callback_stalled") -> "ERROR"
+                value.contains("callback stalled") || value.contains("callback_stalled") ||
+                value.contains("main_thread_stall") || value.contains("renderer_gone") -> "ERROR"
             value.contains("underrun") || value.contains("xrun") || value.contains("overrun") ||
                 value.contains("safety silence") || value.contains("fallback") ||
                 value.contains("ignored") || value.contains("interrupted") -> "WARNING"
@@ -72,6 +73,8 @@ object PlaybackEngine {
             value.contains("stream_open_failed") || value.contains("oboe open failed") -> "OBOE_OPEN_FAILED"
             value.contains("open_fallback") -> "OBOE_OPEN_FALLBACK"
             value.contains("bitperfect_route_fallback") -> "BITPERFECT_ROUTE_FALLBACK"
+            value.contains("main_thread_stall") -> "ANDROID_MAIN_THREAD_STALL"
+            value.contains("renderer_gone") -> "WEBVIEW_RENDERER_GONE"
             else -> if (auditSeverity(event, detail) == "ERROR") errorCode(detail) else ""
         }
     }
@@ -96,7 +99,16 @@ object PlaybackEngine {
             .put("code", auditCode(event, detail))
             .put("detail", detail.take(500)).put("mode", mode.name).put("playing", playing)
             .put("thread", Thread.currentThread().name)
-        if (auditEvents.size >= 160) auditEvents.removeFirst()
+        if (auditEvents.size >= 160) {
+            // Keep lifecycle capability markers available for Full System Audit even
+            // after ordinary diagnostic events have filled the bounded ring buffer.
+            val removable = auditEvents.firstOrNull {
+                val name = it.optString("event")
+                name != "main_thread_watchdog_started" &&
+                    name != "webview_renderer_monitor_installed"
+            }
+            if (removable != null) auditEvents.remove(removable) else auditEvents.removeFirst()
+        }
         auditEvents.addLast(item)
     }
     @Synchronized fun auditReportJson(): String {

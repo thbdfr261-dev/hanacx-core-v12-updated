@@ -7,6 +7,11 @@ const source = fs.readFileSync(path.join(__dirname, '../app/src/main/assets/js/f
 function fixture(options) {
   options = options || {};
   const listeners = {};
+  let fakeNow = Number(options.now || 100000);
+  const ClockDate = class extends Date {
+    constructor(...args) { super(...(args.length ? args : [fakeNow])); }
+    static now() { return fakeNow; }
+  };
   const system = {
     available: true, sdkInt: 35, targetSdk: 34, versionName: '1.0.0', versionCode: 1,
     webViewAvailable: true, webViewPackage: 'com.google.android.webview', webViewVersionName: '149.0.7827.5', webViewVersionCode: 782705,
@@ -18,7 +23,7 @@ function fixture(options) {
   };
   const native = {
     available: true, version: 9,
-    status: function () { return { mode: options.nativeMode || 'WEB', playing: true, error: '',
+    status: function () { return { mode: options.nativeMode || 'WEB', playing: options.nativePlaying !== false, error: '',
       rate: 48000, underruns: options.underruns || 0, bitPerfect: options.bitPerfect === true,
       bitPerfectRequested: options.bitPerfectRequested === true,
       bitPerfectFallbackReason: options.bitPerfectFallbackReason || '', resampled: false,
@@ -62,7 +67,9 @@ function fixture(options) {
   const window = {
     HanacNative: options.noBridge ? null : native,
     AURA_MEDIA_DB: { get: function () {}, put: function () {} },
-    AURA_RADIO: { S: {} }, HANACX_BRIDGE: { mode: options.backendMode || 'demo', dispatch: function () {} },
+    AURA_RADIO: { S: options.radioState || { watchdogEnabled: true, stallCount: 0, lastStallAt: 0,
+      lastRecoveryReason: '', attempt: 0, offlineWait: false, failed: false } },
+    HANACX_BRIDGE: { mode: options.backendMode || 'demo', dispatch: function () {} },
     isSecureContext: true, addEventListener: function (name, fn) { listeners[name] = fn; },
     setInterval: function (fn) { listeners.monitor = fn; return 1; },
     switchTab: function () {}, renderSettingsTab: function () {}, renderLibraryTab: function () {},
@@ -72,13 +79,18 @@ function fixture(options) {
     importNativeLibrary: function () {}
   };
   const app = {
-    currentTab: 'library', sourceType: 'file', isPlaying: true, isScanned: true,
+    currentTab: 'library', sourceType: options.sourceType || 'file', isPlaying: true, isScanned: true,
     songs: [{ title: 'sample' }], radio: { favorites: [] }, theme: 'oled',
     dsp: { eq10: [0,0,0,0,0,0,0,0,0,0] }
   };
   const hxAudio = {
     ctx: { state: 'running', sampleRate: 48000 },
-    audioEl: { paused: false, ended: false, currentTime: 12, readyState: 4, networkState: 1, error: null },
+    audioEl: { paused: options.paused === true, ended: false, currentTime: Number(options.currentTime || 12),
+      src: options.mediaSrc === undefined ? 'file:///sample.mp3' : options.mediaSrc,
+      currentSrc: options.mediaSrc === undefined ? 'file:///sample.mp3' : options.mediaSrc,
+      readyState: options.readyState === undefined ? 4 : options.readyState,
+      networkState: options.networkState === undefined ? 1 : options.networkState,
+      seeking: options.seeking === true, duration: 240, error: options.mediaError || null },
     syncDsp: function () {}
   };
   const storage = { length: 1, writes: 0, setItem: function () { this.writes++; } };
@@ -87,20 +99,21 @@ function fixture(options) {
     navigator: { onLine: true, userAgent: 'test-agent', clipboard: null },
     location: { href: 'https://appassets.androidplatform.net/assets/index.html', protocol: 'https:' },
     performance: { getEntriesByType: function () { return [{ loadEventEnd: 120, startTime: 0 }]; } },
-    localStorage: storage, URL: URL, Date: Date, Number: Number, String: String,
+    localStorage: storage, URL: URL, Date: ClockDate, Number: Number, String: String,
     Array: Array, Object: Object, Math: Math, JSON: JSON, isFinite: isFinite
   };
   vm.createContext(context);
   vm.runInContext(source, context, { filename: 'full-system-audit.js' });
-  return { context: context, listeners: listeners, storage: storage, options: options, system: system };
+  return { context: context, listeners: listeners, storage: storage, options: options, system: system,
+    advance: function (ms) { fakeNow += ms; } };
 }
 
 const f = fixture();
 const report = f.context.window.hxRunFullSystemAudit();
 assert.equal(report.product, 'HANAC-X Deep Audio & Full System Diagnostics');
-assert.equal(report.schemaVersion, 4);
+assert.equal(report.schemaVersion, 5);
 assert.ok(report.checks.length >= 30, 'must inspect many individual checks');
-assert.equal(report.coverage.length, 12);
+assert.equal(report.coverage.length, 13);
 assert.equal(report.checks.find(x => x.id === 'ui.library_incremental_updates').status, 'PASS');
 assert.equal(report.checks.find(x => x.id === 'ui.radio_incremental_search').status, 'PASS');
 assert.equal(report.checks.find(x => x.id === 'ui.soundlab_scoped_modes').status, 'PASS');
@@ -120,6 +133,159 @@ assert.equal(report.checks.find(x => x.id === 'native.oboe_callback_integrity').
 assert.equal(report.checks.find(x => x.id === 'playback.web_media').status, 'PASS');
 assert.equal(report.checks.find(x => x.id === 'playback.native_route').status, 'NOT_TESTED',
   'inactive Native output must not be reported as a tested route');
+assert.equal(report.checks.find(x => x.id === 'hang.web_playback_stall_monitor').status, 'PASS',
+  'Web playback progress monitor should be enabled when a media element is observable');
+assert.equal(report.checks.find(x => x.id === 'hang.radio_stream_stall_monitor').status, 'PASS',
+  'Radio watchdog telemetry should be exposed in the runtime');
+assert.equal(report.checks.find(x => x.id === 'hang.android_main_thread_watchdog').status, 'NOT_TESTED',
+  'native Main Looper watchdog must not claim installation without native evidence');
+assert.equal(report.checks.find(x => x.id === 'hang.webview_renderer_monitor').status, 'NOT_TESTED',
+  'WebView renderer monitor must not claim installation without native evidence');
+
+const webStall = fixture();
+webStall.context.window.hxRunFullSystemAudit();
+for (let i = 0; i < 5; i++) {
+  webStall.advance(2500);
+  webStall.listeners.monitor();
+}
+const webStallReport = webStall.context.window.hxRunFullSystemAudit();
+assert.ok(webStallReport.passiveMonitor.recentEvents.some(x => x.code === 'WEB_PLAYBACK_STALLED'),
+  'stationary currentTime during active ready playback must be reported as a Web playback stall');
+
+// HAVE_CURRENT_DATA (readyState=2) is not automatically buffering: a stalled live
+// stream with a current frame must still be eligible for the playback-stall detector.
+const liveCurrentData = fixture({ sourceType: 'stream', readyState: 2 });
+liveCurrentData.context.window.hxRunFullSystemAudit();
+for (let i = 0; i < 5; i++) {
+  liveCurrentData.advance(2500);
+  liveCurrentData.listeners.monitor();
+}
+const liveCurrentDataReport = liveCurrentData.context.window.hxRunFullSystemAudit();
+assert.ok(liveCurrentDataReport.passiveMonitor.recentEvents.some(x => x.code === 'WEB_PLAYBACK_STALLED'),
+  'stalled live media at HAVE_CURRENT_DATA must not be hidden by a false buffering classification');
+assert.ok(!liveCurrentDataReport.passiveMonitor.recentEvents.some(x => x.code === 'WEB_MEDIA_BUFFERING_TIMEOUT'),
+  'HAVE_CURRENT_DATA alone must not produce a buffering timeout');
+
+const missingSource = fixture({ mediaSrc: '' });
+missingSource.context.window.hxRunFullSystemAudit();
+for (let i = 0; i < 5; i++) {
+  missingSource.advance(2500);
+  missingSource.listeners.monitor();
+}
+const missingSourceReport = missingSource.context.window.hxRunFullSystemAudit();
+assert.ok(!missingSourceReport.passiveMonitor.recentEvents.some(x => x.code === 'WEB_PLAYBACK_STALLED'),
+  'an empty media source must not be reported as a playback stall');
+
+// Paused and actively-seeking media are not stationary-playback stalls.
+const pausedMedia = fixture({ paused: true });
+pausedMedia.context.window.hxRunFullSystemAudit();
+for (let i = 0; i < 5; i++) {
+  pausedMedia.advance(2500);
+  pausedMedia.listeners.monitor();
+}
+const pausedMediaReport = pausedMedia.context.window.hxRunFullSystemAudit();
+assert.ok(!pausedMediaReport.passiveMonitor.recentEvents.some(x => x.code === 'WEB_PLAYBACK_STALLED'),
+  'paused media must not be classified as a playback-progress stall');
+
+const seekingMedia = fixture({ seeking: true });
+seekingMedia.context.window.hxRunFullSystemAudit();
+for (let i = 0; i < 5; i++) {
+  seekingMedia.advance(2500);
+  seekingMedia.listeners.monitor();
+}
+const seekingMediaReport = seekingMedia.context.window.hxRunFullSystemAudit();
+assert.ok(!seekingMediaReport.passiveMonitor.recentEvents.some(x => x.code === 'WEB_PLAYBACK_STALLED'),
+  'a media element in a seek transition must not be classified as stalled');
+
+// If the previous source already stalled, the new source must get its own stall event.
+const sourceSwitched = fixture();
+sourceSwitched.context.window.hxRunFullSystemAudit();
+for (let i = 0; i < 5; i++) {
+  sourceSwitched.advance(2500);
+  sourceSwitched.listeners.monitor();
+}
+sourceSwitched.context.hxAudio.audioEl.src = 'file:///next-track.mp3';
+sourceSwitched.context.hxAudio.audioEl.currentSrc = 'file:///next-track.mp3';
+sourceSwitched.context.hxAudio.audioEl.currentTime = 0;
+sourceSwitched.advance(2500);
+sourceSwitched.listeners.monitor();
+for (let i = 0; i < 5; i++) {
+  sourceSwitched.advance(2500);
+  sourceSwitched.listeners.monitor();
+}
+const sourceSwitchedReport = sourceSwitched.context.window.hxRunFullSystemAudit();
+assert.ok(sourceSwitchedReport.passiveMonitor.recentEvents.filter(x => x.code === 'WEB_PLAYBACK_STALLED').length >= 2,
+  'a new source must not inherit the prior source stall latch');
+
+// Not-yet-ready media should be reported as buffering, not as a stationary ready-media stall.
+const bufferingMedia = fixture({ readyState: 1 });
+bufferingMedia.context.window.hxRunFullSystemAudit();
+for (let i = 0; i < 6; i++) {
+  bufferingMedia.advance(2500);
+  bufferingMedia.listeners.monitor();
+}
+const bufferingReport = bufferingMedia.context.window.hxRunFullSystemAudit();
+assert.ok(bufferingReport.passiveMonitor.recentEvents.some(x => x.code === 'WEB_MEDIA_BUFFERING_TIMEOUT'),
+  'media below HAVE_CURRENT_DATA for 12 seconds must report a buffering timeout');
+assert.ok(!bufferingReport.passiveMonitor.recentEvents.some(x => x.code === 'WEB_PLAYBACK_STALLED'),
+  'media below HAVE_CURRENT_DATA must not also be classified as a ready-media stall');
+
+// Background timer throttling must not be counted as playback or Native callback stall time.
+const backgrounded = fixture();
+backgrounded.context.window.hxRunFullSystemAudit();
+backgrounded.context.document.hidden = true;
+backgrounded.listeners['document:visibilitychange']();
+backgrounded.advance(30000);
+backgrounded.listeners.monitor();
+backgrounded.context.document.hidden = false;
+backgrounded.listeners['document:visibilitychange']();
+for (let i = 0; i < 3; i++) {
+  backgrounded.advance(2500);
+  backgrounded.listeners.monitor();
+}
+const foregroundReport = backgrounded.context.window.hxRunFullSystemAudit();
+assert.ok(!foregroundReport.passiveMonitor.recentEvents.some(x => x.code === 'WEB_PLAYBACK_STALLED'),
+  'background timer throttling must reset the Web playback stall baseline on foreground return');
+assert.ok(!foregroundReport.passiveMonitor.recentEvents.some(x => x.code === 'OBOE_CALLBACK_STALLED'),
+  'background timer throttling must reset Native callback comparison baselines');
+
+// Exercise the Native branch explicitly: callbacks advance normally after foreground
+// return, so the 30-second background gap must not trigger a false callback-stall event.
+const nativeBackgrounded = fixture({ nativeMode: 'NATIVE', outputOpen: true, decoderAlive: true,
+  oboeDiagnostics: { callbacks: 10, callbackFrames: 1920 } });
+nativeBackgrounded.context.window.hxRunFullSystemAudit();
+nativeBackgrounded.listeners.monitor();
+nativeBackgrounded.context.document.hidden = true;
+nativeBackgrounded.listeners['document:visibilitychange']();
+nativeBackgrounded.advance(30000);
+nativeBackgrounded.listeners.monitor();
+nativeBackgrounded.context.document.hidden = false;
+nativeBackgrounded.listeners['document:visibilitychange']();
+for (let i = 0; i < 4; i++) {
+  nativeBackgrounded.options.oboeDiagnostics.callbacks++;
+  nativeBackgrounded.advance(2500);
+  nativeBackgrounded.listeners.monitor();
+}
+const nativeForegroundReport = nativeBackgrounded.context.window.hxRunFullSystemAudit();
+assert.ok(!nativeForegroundReport.passiveMonitor.recentEvents.some(x => x.code === 'OBOE_CALLBACK_STALLED'),
+  'advancing Native callbacks after foreground return must not report the background interval as a stall');
+
+const radioStall = fixture({ sourceType: 'stream', radioState: {
+  watchdogEnabled: true, stallCount: 2, lastStallAt: 99900, lastRecoveryReason: 'stall',
+  attempt: 1, offlineWait: false, failed: false
+} });
+const radioStallReport = radioStall.context.window.hxRunFullSystemAudit();
+assert.ok(radioStallReport.passiveMonitor.recentEvents.some(x => x.code === 'RADIO_STREAM_STALL'),
+  'Radio recovery stall evidence must be copied into passive audit events');
+
+const nativeWatchdogs = fixture({ nativeEvents: [
+  { event: 'main_thread_watchdog_started', severity: 'INFO' },
+  { event: 'webview_renderer_monitor_installed', severity: 'INFO' }
+] });
+const nativeWatchdogReport = nativeWatchdogs.context.window.hxRunFullSystemAudit();
+assert.equal(nativeWatchdogReport.checks.find(x => x.id === 'hang.android_main_thread_watchdog').status, 'PASS');
+assert.equal(nativeWatchdogReport.checks.find(x => x.id === 'hang.webview_renderer_monitor').status, 'PASS');
+
 const requestedBitPerfectFallback = fixture({ nativeMode: 'NATIVE', bitPerfectRequested: true, bitPerfect: false })
   .context.window.hxRunFullSystemAudit();
 assert.equal(requestedBitPerfectFallback.checks.find(x => x.id === 'playback.native_route').status, 'WARNING',
@@ -173,7 +339,9 @@ assert.ok(passiveReport.passiveMonitor.recentEvents.some(x => x.code === 'PCM_RI
 assert.ok(passiveReport.passiveMonitor.recentEvents.some(x => x.code === 'OBOE_HARDWARE_XRUN'),
   'passive monitor must separately capture hardware XRun counter increases');
 
-const nativeErrorAudit = fixture({ nativeMode: 'NATIVE', decoderAlive: false, outputOpen: false,
+// Keep the transport-health monitor clean here so this case isolates the injected
+// native diagnostic event instead of also generating synthetic missing-output/decoder errors.
+const nativeErrorAudit = fixture({ nativeMode: 'NATIVE', nativePlaying: false, decoderAlive: false, outputOpen: false,
   errorCode: 'OBOE_OPEN_FAILED', nativeEvents: [
     { timeMs: 1000, event: 'decoder_error', category: 'DECODER', severity: 'ERROR',
       code: 'OBOE_OPEN_FAILED', detail: 'cannot open audio output', mode: 'NATIVE', playing: false },
@@ -186,6 +354,44 @@ assert.equal(nativeErrorAudit.diagnosticSummary.errors, 1);
 assert.equal(nativeErrorAudit.diagnosticSummary.warnings, 1);
 assert.equal(nativeErrorAudit.diagnostics[0].code, 'OBOE_OPEN_FAILED');
 assert.equal(nativeErrorAudit.checks.find(x => x.id === 'native.error_inspector').evidence.decoderAlive, false);
+
+// Radio/passive diagnostics remain visible in the global summary but must not
+// cause a false failure in the Native-only error inspector.
+const radioOnlyFixture = fixture({ sourceType: 'stream', mediaError: { code: 2 },
+  radioState: {
+    watchdogEnabled: true, stallCount: 0, lastStallAt: 0, lastRecoveryReason: 'error',
+    attempt: 2, offlineWait: false, failed: true
+  } });
+const radioOnlyErrorAudit = radioOnlyFixture.context.window.hxRunFullSystemAudit();
+const radioOnlyNativeCheck = radioOnlyErrorAudit.checks.find(x => x.id === 'native.error_inspector');
+assert.equal(radioOnlyNativeCheck.status, 'PASS',
+  'Radio recovery errors must not be misclassified as Native trace errors');
+assert.equal(radioOnlyNativeCheck.evidence.errors, 0);
+assert.equal(radioOnlyNativeCheck.evidence.warnings, 0);
+assert.ok(radioOnlyErrorAudit.diagnosticSummary.errors >= 1,
+  'global diagnostic summary must continue to include the Radio recovery error and any related Web media error evidence');
+assert.ok(radioOnlyErrorAudit.diagnostics.some(x =>
+  x.category === 'RADIO' && x.code === 'RADIO_RECOVERY_EXHAUSTED' && x.severity === 'ERROR'),
+  'Radio recovery error must remain visible in global diagnostics');
+const radioMonitorCheck = radioOnlyErrorAudit.checks.find(x => x.id === 'hang.radio_stream_stall_monitor');
+assert.equal(radioMonitorCheck.status, 'WARNING',
+  'exhausted Radio recovery must be visible in the Radio monitor check');
+assert.equal(radioMonitorCheck.evidence.recoveryExhaustedEvents, 1);
+assert.equal(radioMonitorCheck.evidence.recentRecoveryFailures[0].evidence.mediaErrorCode, 2,
+  'Radio recovery event must preserve the numeric HTMLMediaElement error code');
+const recoveredRadio = fixture({ sourceType: 'stream', radioState: {
+  watchdogEnabled: true, stallCount: 0, lastStallAt: 0, lastRecoveryReason: 'error',
+  attempt: 2, offlineWait: false, failed: true
+} });
+recoveredRadio.context.window.hxRunFullSystemAudit(); // retain the exhausted-recovery event
+recoveredRadio.context.window.AURA_RADIO.S.failed = false;
+recoveredRadio.context.window.AURA_RADIO.S.attempt = 0;
+const recoveredRadioReport = recoveredRadio.context.window.hxRunFullSystemAudit();
+const recoveredRadioCheck = recoveredRadioReport.checks.find(x => x.id === 'hang.radio_stream_stall_monitor');
+assert.equal(recoveredRadioCheck.status, 'WARNING',
+  'a prior exhausted recovery event must remain visible after the current failed flag resets');
+assert.equal(recoveredRadioCheck.evidence.failed, false);
+assert.equal(recoveredRadioCheck.evidence.recoveryExhaustedEvents, 1);
 const noNativeTrace = fixture({ noBridge: true }).context.window.hxRunFullSystemAudit();
 assert.equal(noNativeTrace.checks.find(x => x.id === 'native.error_inspector').status, 'NOT_TESTED',
   'missing native trace must not be reported as a clean diagnostic pass');
@@ -416,11 +622,16 @@ assert.ok(playbackEngine.includes('private fun sampleNativeDiagnostics(info: Int
   playbackEngine.includes('sampleNativeDiagnostics(info)') &&
   playbackEngine.includes('recordAudit("oboe_hardware_xrun"'),
   'Kotlin must independently sample Native Oboe counters from its existing playback poll');
-assert.ok(playbackEngine.includes('recordAudit("pcm_ring_underrun"') &&
-  playbackEngine.includes('recordAudit("oboe_callback_budget_overrun"') &&
-  playbackEngine.includes('recordAudit("oboe_callback_exception"') &&
+assert.ok(playbackEngine.includes('fun reportDelta(index: Int, previous: Int, event: String, label: String): Int') &&
+  playbackEngine.includes('recordAudit(event, label + " increased by "') &&
+  playbackEngine.includes('reportDelta(4, diagLastRingUnderruns') &&
+  playbackEngine.includes('"pcm_ring_underrun", "PCM ring underruns"') &&
+  playbackEngine.includes('reportDelta(11, diagLastCallbackOverruns') &&
+  playbackEngine.includes('"oboe_callback_budget_overrun", "Oboe callback budget overruns"') &&
+  playbackEngine.includes('reportDelta(14, diagLastCallbackExceptions') &&
+  playbackEngine.includes('"oboe_callback_exception", "Oboe callback exceptions"') &&
   playbackEngine.includes('recordAudit("oboe_callback_stalled"'),
-  'Kotlin poll must retain distinct PCM ring, callback, and callback-stall diagnoses');
+  'Kotlin poll must retain distinct PCM ring, callback, and callback-stall diagnoses through the shared delta reporter');
 assert.ok(playbackEngine.includes('OBOE_HARDWARE_XRUN') &&
   playbackEngine.includes('OBOE_CALLBACK_EXCEPTION') &&
   playbackEngine.includes('OBOE_ERROR_AFTER_CLOSE'),
@@ -445,6 +656,44 @@ assert.ok(bridgeKt.includes('getHistoricalProcessExitReasons') &&
   'Android snapshot must inspect historical Native Crash/ANR exit metadata and trace availability');
 assert.ok(mainActivity.includes('AudioCrashDiagnostics.install') &&
   mainActivity.includes('webview_main_frame_error'), 'MainActivity must install crash recorder and observe main-frame WebView failures');
+assert.ok(playbackEngine.includes('main_thread_watchdog_started') &&
+  playbackEngine.includes('webview_renderer_monitor_installed') &&
+  playbackEngine.includes('auditEvents.firstOrNull') && playbackEngine.includes('auditEvents.remove(removable)'),
+  'bounded native audit retention must preserve the two monitor-installation capability markers');
+assert.ok(mainActivity.includes('if (rendererGone) return') &&
+  mainActivity.includes('if (!rendererGone && web === target)') &&
+  mainActivity.includes('target.evaluateJavascript') &&
+  mainActivity.includes('private var web: WebView? = null') &&
+  mainActivity.includes('if (web === view) web = null'),
+  'queued bridge commands must be dropped and Activity references cleared after WebView renderer termination');
+
+assert.ok(mainActivity.includes('startMainThreadWatchdog') &&
+  mainActivity.includes('scheduleAtFixedRate') && mainActivity.includes('6000L') &&
+  mainActivity.includes('webview_main_thread_stall') &&
+  mainActivity.includes('onRenderProcessGone') &&
+  mainActivity.includes('webview_renderer_gone') &&
+  mainActivity.includes('rendererGone = true') &&
+  mainActivity.includes('view.destroy()') &&
+  mainActivity.includes('PlaybackEngine.web = null') &&
+  mainActivity.includes('rootContainer.addView(fallback') &&
+  mainActivity.includes('PlaybackEngine.auditReportJson()') &&
+  mainActivity.includes('คัดลอกหลักฐาน JSON') &&
+  playbackEngine.includes('value.contains("main_thread_stall")') &&
+  playbackEngine.includes('value.contains("renderer_gone")') &&
+  playbackEngine.includes('value.contains("main_thread_stall") -> "ANDROID_MAIN_THREAD_STALL"') &&
+  playbackEngine.includes('value.contains("renderer_gone") -> "WEBVIEW_RENDERER_GONE"'),
+  'Android must dispose a dead WebView renderer, preserve the native playback engine, expose JSON evidence export, and classify hang events with precise error codes');
+assert.ok(radioRecovery.includes('watchdogEnabled: true') &&
+  radioRecovery.includes('stallCount: 0') && radioRecovery.includes('lastStallAt') &&
+  radioRecovery.includes('lastWatchdogAt') && radioRecovery.includes('monitorSnapshot'),
+  'Radio recovery watchdog must expose bounded read-only stall and reconnect telemetry');
+assert.ok(source.includes('WEB_PLAYBACK_STALLED') &&
+  source.includes('WEB_MEDIA_BUFFERING_TIMEOUT') &&
+  source.includes('RADIO_STREAM_STALL') &&
+  source.includes('hang.android_main_thread_watchdog') &&
+  source.includes('hang.webview_renderer_monitor') &&
+  source.includes('hangMonitors:'),
+  'Full System Audit must report all four hang-monitor layers and their evidence');
 assert.ok(source.includes('passiveMonitorTick') && source.includes('window.setInterval(passiveMonitorTick, 2500)') &&
   source.includes('native.oboe_callback_integrity') && source.includes('OBOE_HARDWARE_XRUN') &&
   source.includes('native.oboe_hardware_xruns'), 'full audit must continuously monitor passive Native callback evidence');
