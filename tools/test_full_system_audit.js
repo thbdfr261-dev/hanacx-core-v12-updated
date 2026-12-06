@@ -85,11 +85,11 @@ function fixture(options) {
   };
   const hxAudio = {
     ctx: { state: 'running', sampleRate: 48000 },
-    audioEl: { paused: false, ended: false, currentTime: Number(options.currentTime || 12),
+    audioEl: { paused: options.paused === true, ended: false, currentTime: Number(options.currentTime || 12),
       src: options.mediaSrc === undefined ? 'file:///sample.mp3' : options.mediaSrc,
       currentSrc: options.mediaSrc === undefined ? 'file:///sample.mp3' : options.mediaSrc,
       readyState: options.readyState === undefined ? 4 : options.readyState,
-      networkState: 1, seeking: false, duration: 240, error: null },
+      networkState: 1, seeking: options.seeking === true, duration: 240, error: null },
     syncDsp: function () {}
   };
   const storage = { length: 1, writes: 0, setItem: function () { this.writes++; } };
@@ -174,6 +174,60 @@ for (let i = 0; i < 5; i++) {
 const missingSourceReport = missingSource.context.window.hxRunFullSystemAudit();
 assert.ok(!missingSourceReport.passiveMonitor.recentEvents.some(x => x.code === 'WEB_PLAYBACK_STALLED'),
   'an empty media source must not be reported as a playback stall');
+
+// Paused and actively-seeking media are not stationary-playback stalls.
+const pausedMedia = fixture({ paused: true });
+pausedMedia.context.window.hxRunFullSystemAudit();
+for (let i = 0; i < 5; i++) {
+  pausedMedia.advance(2500);
+  pausedMedia.listeners.monitor();
+}
+const pausedMediaReport = pausedMedia.context.window.hxRunFullSystemAudit();
+assert.ok(!pausedMediaReport.passiveMonitor.recentEvents.some(x => x.code === 'WEB_PLAYBACK_STALLED'),
+  'paused media must not be classified as a playback-progress stall');
+
+const seekingMedia = fixture({ seeking: true });
+seekingMedia.context.window.hxRunFullSystemAudit();
+for (let i = 0; i < 5; i++) {
+  seekingMedia.advance(2500);
+  seekingMedia.listeners.monitor();
+}
+const seekingMediaReport = seekingMedia.context.window.hxRunFullSystemAudit();
+assert.ok(!seekingMediaReport.passiveMonitor.recentEvents.some(x => x.code === 'WEB_PLAYBACK_STALLED'),
+  'a media element in a seek transition must not be classified as stalled');
+
+// If the previous source already stalled, the new source must get its own stall event.
+const sourceSwitched = fixture();
+sourceSwitched.context.window.hxRunFullSystemAudit();
+for (let i = 0; i < 5; i++) {
+  sourceSwitched.advance(2500);
+  sourceSwitched.listeners.monitor();
+}
+sourceSwitched.context.hxAudio.audioEl.src = 'file:///next-track.mp3';
+sourceSwitched.context.hxAudio.audioEl.currentSrc = 'file:///next-track.mp3';
+sourceSwitched.context.hxAudio.audioEl.currentTime = 0;
+sourceSwitched.advance(2500);
+sourceSwitched.listeners.monitor();
+for (let i = 0; i < 5; i++) {
+  sourceSwitched.advance(2500);
+  sourceSwitched.listeners.monitor();
+}
+const sourceSwitchedReport = sourceSwitched.context.window.hxRunFullSystemAudit();
+assert.ok(sourceSwitchedReport.passiveMonitor.recentEvents.filter(x => x.code === 'WEB_PLAYBACK_STALLED').length >= 2,
+  'a new source must not inherit the prior source stall latch');
+
+// Not-yet-ready media should be reported as buffering, not as a stationary ready-media stall.
+const bufferingMedia = fixture({ readyState: 1 });
+bufferingMedia.context.window.hxRunFullSystemAudit();
+for (let i = 0; i < 6; i++) {
+  bufferingMedia.advance(2500);
+  bufferingMedia.listeners.monitor();
+}
+const bufferingReport = bufferingMedia.context.window.hxRunFullSystemAudit();
+assert.ok(bufferingReport.passiveMonitor.recentEvents.some(x => x.code === 'WEB_MEDIA_BUFFERING_TIMEOUT'),
+  'media below HAVE_CURRENT_DATA for 12 seconds must report a buffering timeout');
+assert.ok(!bufferingReport.passiveMonitor.recentEvents.some(x => x.code === 'WEB_PLAYBACK_STALLED'),
+  'media below HAVE_CURRENT_DATA must not also be classified as a ready-media stall');
 
 // Background timer throttling must not be counted as playback or Native callback stall time.
 const backgrounded = fixture();
@@ -556,6 +610,15 @@ assert.ok(bridgeKt.includes('getHistoricalProcessExitReasons') &&
   'Android snapshot must inspect historical Native Crash/ANR exit metadata and trace availability');
 assert.ok(mainActivity.includes('AudioCrashDiagnostics.install') &&
   mainActivity.includes('webview_main_frame_error'), 'MainActivity must install crash recorder and observe main-frame WebView failures');
+assert.ok(playbackEngine.includes('main_thread_watchdog_started') &&
+  playbackEngine.includes('webview_renderer_monitor_installed') &&
+  playbackEngine.includes('auditEvents.firstOrNull') && playbackEngine.includes('auditEvents.remove(removable)'),
+  'bounded native audit retention must preserve the two monitor-installation capability markers');
+assert.ok(mainActivity.includes('if (rendererGone) return') &&
+  mainActivity.includes('if (!rendererGone) {') &&
+  mainActivity.includes('web.evaluateJavascript'),
+  'queued bridge commands must be dropped after WebView renderer termination');
+
 assert.ok(mainActivity.includes('startMainThreadWatchdog') &&
   mainActivity.includes('scheduleAtFixedRate') && mainActivity.includes('6000L') &&
   mainActivity.includes('webview_main_thread_stall') &&
