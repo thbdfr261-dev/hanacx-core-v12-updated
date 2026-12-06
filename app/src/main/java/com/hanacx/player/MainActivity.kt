@@ -23,6 +23,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -213,6 +214,9 @@ class MainActivity : AppCompatActivity() {
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                 PlaybackEngine.recordAudit("webview_renderer_gone",
                     "didCrash=" + detail.didCrash() + " priorityAtExit=" + detail.rendererPriorityAtExit())
+                Toast.makeText(this@MainActivity,
+                    "HANAC-X WebView หยุดทำงาน กรุณาเปิดแอปใหม่เพื่อกู้คืนหน้าจอ",
+                    Toast.LENGTH_LONG).show()
                 // The renderer is already gone. Keep the Android activity alive and preserve
                 // the event for the audit instead of silently losing the diagnostic evidence.
                 return true
