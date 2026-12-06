@@ -23,7 +23,7 @@ function fixture(options) {
   };
   const native = {
     available: true, version: 9,
-    status: function () { return { mode: options.nativeMode || 'WEB', playing: true, error: '',
+    status: function () { return { mode: options.nativeMode || 'WEB', playing: options.nativePlaying !== false, error: '',
       rate: 48000, underruns: options.underruns || 0, bitPerfect: options.bitPerfect === true,
       bitPerfectRequested: options.bitPerfectRequested === true,
       bitPerfectFallbackReason: options.bitPerfectFallbackReason || '', resampled: false,
@@ -340,7 +340,7 @@ assert.ok(passiveReport.passiveMonitor.recentEvents.some(x => x.code === 'OBOE_H
 
 // Keep the transport-health monitor clean here so this case isolates the injected
 // native diagnostic event instead of also generating synthetic missing-output/decoder errors.
-const nativeErrorAudit = fixture({ nativeMode: 'NATIVE', decoderAlive: true, outputOpen: true,
+const nativeErrorAudit = fixture({ nativeMode: 'NATIVE', nativePlaying: false, decoderAlive: false, outputOpen: false,
   errorCode: 'OBOE_OPEN_FAILED', nativeEvents: [
     { timeMs: 1000, event: 'decoder_error', category: 'DECODER', severity: 'ERROR',
       code: 'OBOE_OPEN_FAILED', detail: 'cannot open audio output', mode: 'NATIVE', playing: false },
