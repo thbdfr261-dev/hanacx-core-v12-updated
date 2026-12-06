@@ -12,6 +12,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.view.View
+import android.view.Gravity
 import android.view.ViewGroup
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
@@ -23,7 +24,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.ImageView
-import android.widget.Toast
+import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -46,6 +47,8 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var web: WebView
     private lateinit var cover: ImageView
+    private lateinit var rootContainer: FrameLayout
+    @Volatile private var rendererGone = false
     private var fileCb: ValueCallback<Array<Uri>>? = null
     private var webStatusInsetPx = 0f
     private var webNavigationInsetPx = 0f
@@ -90,7 +93,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyWebInsets() {
-        if (!::web.isInitialized) return
+        if (!::web.isInitialized || rendererGone) return
         val script = "document.documentElement.style.setProperty('--hx-status-bar-inset-top', '${webStatusInsetPx}px');" +
             "document.documentElement.style.setProperty('--hx-nav-bar-inset-bottom', '${webNavigationInsetPx}px');"
         web.evaluateJavascript(script, null)
@@ -109,7 +112,7 @@ class MainActivity : AppCompatActivity() {
             LibraryStore.rescanAsync(applicationContext) { notifyLibrary(it) }
         }
     }
-    private fun notifyLibrary(n: Int) { web.post { web.evaluateJavascript("window.HanacNative&&HanacNative._onLibrary&&HanacNative._onLibrary($n)", null) } }
+    private fun notifyLibrary(n: Int) { if (rendererGone) return; web.post { if (!rendererGone) web.evaluateJavascript("window.HanacNative&&HanacNative._onLibrary&&HanacNative._onLibrary($n)", null) } }
 
     /** ACTION_OPEN_DOCUMENT instead of the default GET_CONTENT: only it can hand out grants that outlive the process. */
     private fun openDocumentIntent(p: WebChromeClient.FileChooserParams): Intent {
@@ -163,10 +166,11 @@ class MainActivity : AppCompatActivity() {
             scaleType = ImageView.ScaleType.CENTER_CROP
         }
         val lp = { FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT) }
-        setContentView(FrameLayout(this).apply {
+        rootContainer = FrameLayout(this).apply {
             addView(web, lp())
             addView(cover, lp())
-        })
+        }
+        setContentView(rootContainer)
         startMainThreadWatchdog()
         ViewCompat.requestApplyInsets(web)
 
@@ -214,11 +218,28 @@ class MainActivity : AppCompatActivity() {
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                 PlaybackEngine.recordAudit("webview_renderer_gone",
                     "didCrash=" + detail.didCrash() + " priorityAtExit=" + detail.rendererPriorityAtExit())
-                Toast.makeText(this@MainActivity,
-                    "HANAC-X WebView หยุดทำงาน กรุณาเปิดแอปใหม่เพื่อกู้คืนหน้าจอ",
-                    Toast.LENGTH_LONG).show()
-                // The renderer is already gone. Keep the Android activity alive and preserve
-                // the event for the audit instead of silently losing the diagnostic evidence.
+                // A renderer that has exited must be detached and destroyed. Do not reuse it,
+                // issue playback commands to it, or silently leave a dead WebView on screen.
+                rendererGone = true
+                fileCb?.onReceiveValue(null)
+                fileCb = null
+                PlaybackEngine.web = null
+                try { view.stopLoading() } catch (_: Exception) {}
+                (view.parent as? ViewGroup)?.removeView(view)
+                try { view.destroy() } catch (_: Exception) {}
+                if (::cover.isInitialized) cover.visibility = View.GONE
+                if (::rootContainer.isInitialized) {
+                    val fallback = TextView(this@MainActivity).apply {
+                        text = "HANAC-X หน้าจอ WebView หยุดทำงาน\nระบบบันทึกเหตุการณ์ไว้แล้ว\nกรุณาปิดและเปิดแอปใหม่เพื่อกู้คืน"
+                        setTextColor(Color.WHITE)
+                        textSize = 15f
+                        gravity = Gravity.CENTER
+                        setPadding(32, 32, 32, 32)
+                        setBackgroundColor(Color.BLACK)
+                    }
+                    rootContainer.addView(fallback, FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                }
                 return true
             }
 
@@ -255,7 +276,7 @@ class MainActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (web.canGoBack()) web.goBack() else { isEnabled = false; onBackPressedDispatcher.onBackPressed() }
+                if (!rendererGone && web.canGoBack()) web.goBack() else { isEnabled = false; onBackPressedDispatcher.onBackPressed() }
             }
         })
 
@@ -277,7 +298,7 @@ class MainActivity : AppCompatActivity() {
         super.onPause()
     }
 
-    override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); web.saveState(outState) }
+    override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); if (!rendererGone) web.saveState(outState) }
     override fun onDestroy() {
         watchdogForeground = false
         mainHandler.removeCallbacks(mainThreadHeartbeatRunnable)
@@ -285,6 +306,7 @@ class MainActivity : AppCompatActivity() {
         mainThreadWatchdog = null
         PlaybackEngine.web = null                                // the page is going away: nothing to command any more
         if (isFinishing && PlaybackEngine.mode == PlaybackEngine.Mode.WEB) PlaybackEngine.endSession()
-        (web.parent as? ViewGroup)?.removeView(web); web.destroy(); super.onDestroy()
+        if (!rendererGone) { (web.parent as? ViewGroup)?.removeView(web); web.destroy() }
+        super.onDestroy()
     }
 }
