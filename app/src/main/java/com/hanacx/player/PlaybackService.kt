@@ -36,13 +36,17 @@ class PlaybackService : Service() {
     private lateinit var am: AudioManager
     private var wake: PowerManager.WakeLock? = null
     private var focus: AudioFocusRequest? = null
-    private var resumeOnGain = false
+    @Volatile private var resumeOnGain = false
     private var foregroundStarted = false
 
     private val listener: () -> Unit = { refresh() }
 
     private val noisy = object : BroadcastReceiver() {            // headphones / DAC unplugged
-        override fun onReceive(c: Context?, i: Intent?) { PlaybackEngine.recordAudit("audio_becoming_noisy", "mode=" + PlaybackEngine.mode); if (PlaybackEngine.playing) PlaybackEngine.command("pause") }
+        override fun onReceive(c: Context?, i: Intent?) {
+            PlaybackEngine.recordAudit("audio_becoming_noisy", "mode=" + PlaybackEngine.mode)
+            resumeOnGain = false
+            if (PlaybackEngine.playing) PlaybackEngine.command("pause", "audio_becoming_noisy")
+        }
     }
 
     private val focusCb = AudioManager.OnAudioFocusChangeListener { change ->
@@ -50,9 +54,18 @@ class PlaybackService : Service() {
         // The page owns focus for WEB playback. Ignore stale callbacks so they cannot pause WebView audio.
         if (PlaybackEngine.mode == PlaybackEngine.Mode.NATIVE) {
             when (change) {
-                AudioManager.AUDIOFOCUS_LOSS -> { resumeOnGain = false; PlaybackEngine.command("pause"); abandonFocus() }
-                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> { resumeOnGain = PlaybackEngine.playing; PlaybackEngine.command("pause") }
-                AudioManager.AUDIOFOCUS_GAIN -> if (resumeOnGain) { resumeOnGain = false; PlaybackEngine.command("play") }
+                AudioManager.AUDIOFOCUS_LOSS -> {
+                    resumeOnGain = false
+                    PlaybackEngine.recordAudit("audio_focus_pause_requested", "change=LOSS source=audio_focus")
+                    PlaybackEngine.command("pause", "audio_focus"); abandonFocus()
+                }
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                    resumeOnGain = PlaybackEngine.playing
+                    PlaybackEngine.recordAudit("audio_focus_pause_requested", "change=LOSS_TRANSIENT source=audio_focus resumeOnGain=" + resumeOnGain)
+                    // Keep the focus request while transiently paused; abandoning here prevents AUDIOFOCUS_GAIN.
+                    PlaybackEngine.command("pause", "audio_focus")
+                }
+                AudioManager.AUDIOFOCUS_GAIN -> if (resumeOnGain) { resumeOnGain = false; PlaybackEngine.command("play", "audio_focus_gain") }
             }
         } else {
             resumeOnGain = false
@@ -63,18 +76,37 @@ class PlaybackService : Service() {
     override fun onCreate() {
         super.onCreate()
         PlaybackEngine.init(this)
+        PlaybackEngine.onExternalPause = { resumeOnGain = false }
         nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         am = getSystemService(AUDIO_SERVICE) as AudioManager
         if (Build.VERSION.SDK_INT >= 26)
             nm.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.app_name), NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) })
         session = MediaSessionCompat(this, "HANAC-X").apply {
             setCallback(object : MediaSessionCompat.Callback() {
-                override fun onPlay() = PlaybackEngine.command("play")
-                override fun onPause() = PlaybackEngine.command("pause")
-                override fun onSkipToNext() = PlaybackEngine.command("next")
-                override fun onSkipToPrevious() = PlaybackEngine.command("prev")
-                override fun onStop() = PlaybackEngine.command("stop")
-                override fun onSeekTo(pos: Long) { PlaybackEngine.seekNative(pos) }
+                override fun onPlay() {
+                    PlaybackEngine.recordAudit("media_session_command", "command=play source=media_session")
+                    PlaybackEngine.command("play", "media_session")
+                }
+                override fun onPause() {
+                    PlaybackEngine.recordAudit("media_session_command", "command=pause source=media_session")
+                    PlaybackEngine.command("pause", "media_session")
+                }
+                override fun onSkipToNext() {
+                    PlaybackEngine.recordAudit("media_session_command", "command=next source=media_session")
+                    PlaybackEngine.command("next")
+                }
+                override fun onSkipToPrevious() {
+                    PlaybackEngine.recordAudit("media_session_command", "command=prev source=media_session")
+                    PlaybackEngine.command("prev")
+                }
+                override fun onStop() {
+                    PlaybackEngine.recordAudit("media_session_command", "command=stop source=media_session")
+                    PlaybackEngine.command("stop", "media_session")
+                }
+                override fun onSeekTo(pos: Long) {
+                    PlaybackEngine.recordAudit("media_session_command", "command=seek source=media_session targetMs=" + pos)
+                    PlaybackEngine.seekNative(pos)
+                }
             })
             isActive = true
         }
@@ -85,7 +117,10 @@ class PlaybackService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // Must run within 5 s of startForegroundService().
         goForeground()
-        intent?.takeIf { it.action == ACTION_CMD }?.getStringExtra(EXTRA_CMD)?.let { PlaybackEngine.command(it) }
+        intent?.takeIf { it.action == ACTION_CMD }?.getStringExtra(EXTRA_CMD)?.let {
+            PlaybackEngine.recordAudit("service_command", "command=" + it + " source=notification_intent")
+            PlaybackEngine.command(it, "notification_intent")
+        }
         refresh()
         return START_NOT_STICKY
     }
@@ -119,7 +154,8 @@ class PlaybackService : Service() {
             .build())
 
         if (e.playing) acquireWake() else releaseWake()
-        if (e.mode == PlaybackEngine.Mode.NATIVE && e.playing) requestFocus() else abandonFocus()
+        // A transient focus loss pauses playback but must retain the request so GAIN can resume it.
+        if (e.mode == PlaybackEngine.Mode.NATIVE && (e.playing || resumeOnGain)) requestFocus() else abandonFocus()
         nm.notify(NOTIF_ID, buildNotification())
     }
 
@@ -180,7 +216,9 @@ class PlaybackService : Service() {
     override fun onDestroy() {
         PlaybackEngine.listeners.remove(listener)
         try { unregisterReceiver(noisy) } catch (_: Exception) {}
-        releaseWake(); abandonFocus(); session.isActive = false; session.release()
+        releaseWake(); abandonFocus()
+        PlaybackEngine.onExternalPause = null
+        session.isActive = false; session.release()
         super.onDestroy()
     }
 

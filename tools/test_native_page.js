@@ -141,6 +141,16 @@ const mockBridge = () => {
      await ev(i => state.activeTrackIndex === i && hxAudio.nativeActive, stableIdIndex),
      'Android SAF library playback routes through the stable document ID bridge');
 
+  // Reassigning the active Native source URL is an idempotent WebView/media refresh,
+  // not a request to stop and reopen the decoder.
+  const sameSourceUrl = await ev(() => hxAudio.audioEl.src);
+  const sameSourcePlayCount = (await calls('playPickedById')).length;
+  await ev(url => { hxAudio.audioEl.src = url; }, sameSourceUrl);
+  await p.waitForTimeout(200);
+  ok((await calls('playPickedById')).length === sameSourcePlayCount &&
+     await ev(() => hxAudio.nativeActive && !hxAudio.audioEl.paused),
+     'same active Native src assignment does not restart playback');
+
   // 8) settings panel
   await ev(() => { state.currentTab = 'settings'; state.settingsSubPage = 'audio'; renderApp(); }); await p.waitForTimeout(400);
   const panel = await ev(() => { const n = document.getElementById('hx-native-panel'); return n ? n.textContent : ''; });

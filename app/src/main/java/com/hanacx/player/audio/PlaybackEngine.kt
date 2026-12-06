@@ -23,6 +23,7 @@ object PlaybackEngine {
     interface WebControl { fun cmd(name: String) }
 
     @Volatile var web: WebControl? = null
+    @Volatile var onExternalPause: (() -> Unit)? = null
     @Volatile var mode = Mode.IDLE; private set
     @Volatile var playing = false; private set
     @Volatile var title = "HANAC-X"; private set
@@ -32,8 +33,67 @@ object PlaybackEngine {
 
     // Bounded metadata-only diagnostic trace. Never stores PCM or user file contents.
     private val auditEvents = java.util.ArrayDeque<JSONObject>()
+    private fun auditCategory(event: String): String = when {
+        event.startsWith("audio_focus") || event.contains("noisy") -> "AUDIO_FOCUS"
+        event.contains("decoder") || event.contains("codec") || event.contains("format") -> "DECODER"
+        event.contains("oboe") || event.contains("output") || event.contains("route") || event.contains("bitperfect") -> "OBOE_ROUTE"
+        event.contains("jni") || event.contains("native_engine") -> "JNI_NATIVE"
+        event.contains("dsp") || event.contains("meter") -> "DSP_PCM"
+        event.contains("seek") || event.contains("transport") || event.contains("play") || event.contains("pause") -> "PLAYBACK_CONTROL"
+        else -> "LIFECYCLE"
+    }
+    private fun auditSeverity(event: String, detail: String = ""): String {
+        val value = (event + " " + detail).lowercase()
+        return when {
+            value.contains("error") || value.contains("failed") || value.contains("timeout") ||
+                value.contains("lost") || value.contains("crash") || value.contains("exception") ||
+                value.contains("buffer overflow") || value.contains("buffer_overflow") ||
+                value.contains("callback stalled") || value.contains("callback_stalled") -> "ERROR"
+            value.contains("underrun") || value.contains("xrun") || value.contains("overrun") ||
+                value.contains("safety silence") || value.contains("fallback") ||
+                value.contains("ignored") || value.contains("interrupted") -> "WARNING"
+            else -> "INFO"
+        }
+    }
+    private fun auditCode(event: String, detail: String): String {
+        val value = (event + " " + detail).lowercase()
+        return when {
+            value.contains("decoder_stop_timeout") || value.contains("decoder shutdown timeout") -> "DECODER_STOP_TIMEOUT"
+            value.contains("decoder_stop_interrupted") || value.contains("decoder shutdown interrupted") -> "DECODER_STOP_INTERRUPTED"
+            value.contains("hardware_xrun") -> "OBOE_HARDWARE_XRUN"
+            value.contains("pcm_ring_underrun") -> "PCM_RING_UNDERRUN"
+            value.contains("callback_budget_overrun") -> "OBOE_CALLBACK_BUDGET_OVERRUN"
+            value.contains("callback_exception") -> "OBOE_CALLBACK_EXCEPTION"
+            value.contains("callback_buffer_overflow") -> "OBOE_CALLBACK_BUFFER_OVERFLOW"
+            value.contains("callback_stalled") -> "OBOE_CALLBACK_STALLED"
+            value.contains("safety_silence") -> "OBOE_SAFETY_SILENCE"
+            value.contains("invalid_callback") -> "OBOE_INVALID_CALLBACK"
+            value.contains("stream_error_after_close") -> "OBOE_ERROR_AFTER_CLOSE"
+            value.contains("stream_open_failed") || value.contains("oboe open failed") -> "OBOE_OPEN_FAILED"
+            value.contains("open_fallback") -> "OBOE_OPEN_FALLBACK"
+            value.contains("bitperfect_route_fallback") -> "BITPERFECT_ROUTE_FALLBACK"
+            else -> if (auditSeverity(event, detail) == "ERROR") errorCode(detail) else ""
+        }
+    }
+    private fun errorCode(message: String): String {
+        val value = message.lowercase()
+        return when {
+            value.contains("decoder shutdown timeout") || value.contains("timeout") -> "DECODER_STOP_TIMEOUT"
+            value.contains("decoder shutdown interrupted") -> "DECODER_STOP_INTERRUPTED"
+            value.contains("output device lost") || value.contains("device disconnected") -> "OUTPUT_DEVICE_LOST"
+            value.contains("cannot open audio output") -> "OBOE_OPEN_FAILED"
+            value.contains("unsupported pcm") || value.contains("unsupported channel") -> "PCM_FORMAT_UNSUPPORTED"
+            value.contains("no audio track") -> "DECODER_NO_AUDIO_TRACK"
+            value.contains("cannot set input rate") -> "PCM_RATE_SWITCH_FAILED"
+            value.isBlank() -> ""
+            else -> "NATIVE_PLAYBACK_ERROR"
+        }
+    }
     @Synchronized fun recordAudit(event: String, detail: String = "") {
+        val severity = auditSeverity(event, detail)
         val item = JSONObject().put("timeMs", System.currentTimeMillis()).put("event", event)
+            .put("category", auditCategory(event)).put("severity", severity)
+            .put("code", auditCode(event, detail))
             .put("detail", detail.take(500)).put("mode", mode.name).put("playing", playing)
             .put("thread", Thread.currentThread().name)
         if (auditEvents.size >= 160) auditEvents.removeFirst()
@@ -41,23 +101,48 @@ object PlaybackEngine {
     }
     @Synchronized fun auditReportJson(): String {
         val events = JSONArray()
-        auditEvents.forEach { events.put(it) }
+        val diagnostics = JSONArray()
+        var errors = 0; var warnings = 0
+        auditEvents.forEach {
+            events.put(it)
+            val severity = it.optString("severity", "INFO")
+            if (severity == "ERROR" || severity == "WARNING") {
+                diagnostics.put(it)
+                if (severity == "ERROR") errors++ else warnings++
+            }
+        }
         val snapshot = try { JSONObject(statusJson()) } catch (t: Throwable) {
             JSONObject().put("error", t.javaClass.simpleName + ": " + (t.message ?: ""))
         }
         return JSONObject().put("generatedAtMs", System.currentTimeMillis())
             .put("mode", mode.name).put("playing", playing).put("snapshot", snapshot)
-            .put("events", events).toString()
+            .put("diagnosticSummary", JSONObject().put("errors", errors).put("warnings", warnings)
+                .put("eventsInspected", auditEvents.size))
+            .put("diagnostics", diagnostics).put("events", events).toString()
     }
 
     private lateinit var app: Context
     private val main = Handler(Looper.getMainLooper())
     private var player: NativeTrackPlayer? = null
     private var durationMs = 0L
+    // Native monitoring runs from the existing Kotlin playback poll, not a WebView timer.
+    private var nativeDiagPollTicks = 0
+    private var diagLastCallbacks = -1
+    private var diagLastRingUnderruns = -1
+    private var diagLastHardwareXruns = -1
+    private var diagLastCallbackOverruns = -1
+    private var diagLastOversizedCallbacks = -1
+    private var diagLastCallbackExceptions = -1
+    private var diagLastInvalidCallbacks = -1
+    private var diagLastSafetySilenceFrames = -1
+    private var diagCallbackStallSamples = 0
+    private var diagCallbackStallReported = false
+    private var diagLastErrorAfterClose = 0
     private var wantBitPerfect = false
     private var lastError = ""
     private var dacName = ""
     private var bitPerfectActive = false
+    @Volatile private var bitPerfectFallbackReason = ""
     private var bpIntBits = 0
     private var routedDac: android.media.AudioDeviceInfo? = null
     private var openKey = ""          // "rate/ch/bp" of the stream that is currently open
@@ -88,6 +173,79 @@ object PlaybackEngine {
         main.removeCallbacks(nativeSeekCommit)
         pendingNativeSeekMs = null
     }
+    @Synchronized
+    private fun resetNativeDiagnosticsSampler() {
+        nativeDiagPollTicks = 0
+        diagLastCallbacks = -1
+        diagLastRingUnderruns = -1
+        diagLastHardwareXruns = -1
+        diagLastCallbackOverruns = -1
+        diagLastOversizedCallbacks = -1
+        diagLastCallbackExceptions = -1
+        diagLastInvalidCallbacks = -1
+        diagLastSafetySilenceFrames = -1
+        diagCallbackStallSamples = 0
+        diagCallbackStallReported = false
+        diagLastErrorAfterClose = 0
+    }
+
+    /** Sample cumulative Oboe counters from the existing Kotlin poll; metadata only, no PCM. */
+    @Synchronized
+    private fun sampleNativeDiagnostics(info: IntArray) {
+        if (info.size < 37) return
+        nativeDiagPollTicks++
+        if (nativeDiagPollTicks % 10 != 0) return // existing poll is 250 ms: sample roughly every 2.5 s
+
+        fun reportDelta(index: Int, previous: Int, event: String, label: String): Int {
+            val current = info[index]
+            if (previous >= 0 && current > previous) {
+                recordAudit(event, label + " increased by " + (current - previous) + " (total=" + current + ")")
+            }
+            return current
+        }
+
+        diagLastRingUnderruns = reportDelta(4, diagLastRingUnderruns,
+            "pcm_ring_underrun", "PCM ring underruns")
+        diagLastCallbackOverruns = reportDelta(11, diagLastCallbackOverruns,
+            "oboe_callback_budget_overrun", "Oboe callback budget overruns")
+        diagLastOversizedCallbacks = reportDelta(12, diagLastOversizedCallbacks,
+            "oboe_callback_buffer_overflow", "Oboe oversized callbacks")
+        diagLastCallbackExceptions = reportDelta(14, diagLastCallbackExceptions,
+            "oboe_callback_exception", "Oboe callback exceptions")
+        diagLastInvalidCallbacks = reportDelta(13, diagLastInvalidCallbacks,
+            "oboe_invalid_callback", "Invalid Oboe callback arguments")
+        diagLastSafetySilenceFrames = reportDelta(15, diagLastSafetySilenceFrames,
+            "oboe_safety_silence", "Oboe safety-silence frames")
+
+        val xrunSupported = info[32] == 1
+        val xrunCount = info[30]
+        if (xrunSupported && info[31] == 0 && xrunCount >= 0 &&
+            diagLastHardwareXruns >= 0 && xrunCount > diagLastHardwareXruns) {
+            recordAudit("oboe_hardware_xrun",
+                "Hardware XRun count increased by " + (xrunCount - diagLastHardwareXruns) + " (total=" + xrunCount + ")")
+        }
+        if (xrunSupported && info[31] == 0 && xrunCount >= 0) diagLastHardwareXruns = xrunCount
+        else diagLastHardwareXruns = -1
+
+        val callbacks = info[9]
+        if (playing && diagLastCallbacks >= 0 && callbacks == diagLastCallbacks) {
+            diagCallbackStallSamples++
+            if (diagCallbackStallSamples >= 3 && !diagCallbackStallReported) {
+                diagCallbackStallReported = true
+                recordAudit("oboe_callback_stalled",
+                    "Native playback is active but the Oboe callback counter did not advance for three diagnostic samples")
+            }
+        } else {
+            diagCallbackStallSamples = 0
+            diagCallbackStallReported = false
+        }
+        diagLastCallbacks = callbacks
+
+        if (info[20] != 0 && info[20] != diagLastErrorAfterClose) {
+            recordAudit("oboe_stream_error_after_close", "Oboe error result=" + info[20])
+        }
+        diagLastErrorAfterClose = info[20]
+    }
 
     fun init(ctx: Context) { if (!::app.isInitialized) app = ctx.applicationContext }
 
@@ -112,6 +270,13 @@ object PlaybackEngine {
 
     // ---- NATIVE path ----------------------------------------------------------------------------------------------
     @Synchronized fun playNative(uri: Uri, startMs: Long, t: String?, a: String?, bitPerfect: Boolean) {
+        // Guard the bridge boundary too: duplicate play requests for the same live source must not
+        // halt/join/recreate its decoder or renegotiate Oboe. A paused/lost/ended source is not deduplicated.
+        if (startMs == 0L && mode == Mode.NATIVE && currentUri == uri &&
+            player?.isAlive == true && playing && !lostSeen) {
+            recordAudit("native_play_deduplicated", "title=" + (t ?: "") + " uri=" + uri)
+            return
+        }
         cancelPendingNativeSeekLocked()
         recordAudit("native_play_requested", "title=" + (t ?: ""))
         if (!stopPlayerLocked()) {
@@ -124,10 +289,11 @@ object PlaybackEngine {
         }
         // Do not pause the page facade here: native-ui.js maps its pause() back to this same native player.
         mode = Mode.NATIVE;
+        resetNativeDiagnosticsSampler()
         recordAudit("native_mode_entered"); playing = true; endedSent = false; lastError = ""; durationMs = 0
         currentUri = uri; gaplessCount = 0; nextTitle = ""; nextArtist = ""; lostSeen = false
         srcBits = 0; decodeBits = 0; lossless = false; depthTruncated = false
-        bitPerfectActive = false; bpIntBits = 0
+        bitPerfectActive = false; bitPerfectFallbackReason = ""; bpIntBits = 0
         wantBitPerfect = bitPerfect
         title = t?.takeIf { it.isNotBlank() } ?: "HANAC-X"; artist = a ?: ""
         val p = NativeTrackPlayer(app, uri, startMs, object : NativeTrackPlayer.Host {
@@ -158,6 +324,15 @@ object PlaybackEngine {
     private fun openOutput(rate: Int, channels: Int): Boolean {
         // Bit-perfect is only meaningful when the decoder preserved a known lossless source depth.
         // In particular, do not reuse a previous bit-perfect stream for a lossy/unknown-depth track.
+        bitPerfectFallbackReason = when {
+            !wantBitPerfect -> ""
+            !lossless -> "source is not verified lossless"
+            srcBits <= 0 -> "source bit depth is unavailable"
+            depthTruncated -> "decoder output bit depth is lower than source"
+            channels > 2 -> "multichannel source requires downmix"
+            Build.VERSION.SDK_INT < 34 -> "Android 14+ mixer attributes are required"
+            else -> ""
+        }
         val requestBitPerfect = wantBitPerfect && lossless && srcBits > 0 && !depthTruncated &&
             channels <= 2 && Build.VERSION.SDK_INT >= 34
         val requestedKey = "$rate/$channels/$requestBitPerfect/$srcBits"
@@ -184,20 +359,33 @@ object PlaybackEngine {
         var bp = false
         if (requestBitPerfect) {
             val router = BitPerfectRouter(app)
-            router.findUsbDac()?.let { d ->
-                dacName = d.productName.toString()
-                val attrs = router.pickBitPerfect(d, rate, channels)
-                if (attrs != null && router.applyBitPerfect(d, attrs)) {
-                    routedDac = d
-                    deviceId = d.id
-                    bp = true
-                    intBits = router.intBitsFor(attrs.format.encoding)
+            val dac = router.findUsbDac()
+            if (dac == null) {
+                bitPerfectFallbackReason = "no USB DAC output device was detected"
+            } else {
+                dacName = dac.productName.toString()
+                val attrs = router.pickBitPerfect(dac, rate, channels)
+                when {
+                    attrs == null -> bitPerfectFallbackReason =
+                        "DAC exposes no compatible bit-perfect mixer format for " + rate + " Hz/" + channels + " ch"
+                    !router.applyBitPerfect(dac, attrs) -> bitPerfectFallbackReason =
+                        "Android rejected the preferred bit-perfect mixer attributes"
+                    else -> {
+                        routedDac = dac
+                        deviceId = dac.id
+                        bp = true
+                        intBits = router.intBitsFor(attrs.format.encoding)
+                    }
                 }
             }
         }
 
         var ok = NativeEngine.nOpen(rate, channels, deviceId, intBits, false, bp)
         if (!ok && bp) {
+            val failedOpen = NativeEngine.nInfo()
+            bitPerfectFallbackReason = "Oboe could not open the requested bit-perfect stream (result=" +
+                failedOpen.getOrElse(21) { 0 } + ")"
+            recordAudit("oboe_open_fallback", bitPerfectFallbackReason + "; switching to standard shared Float/PCM route")
             NativeEngine.nClose()
             releaseRouting()
             bp = false
@@ -205,7 +393,15 @@ object PlaybackEngine {
             intBits = 0
             ok = NativeEngine.nOpen(rate, channels, 0, 0, false, false)
         }
-        if (!ok) { openKey = ""; return false }
+        if (!ok) {
+            val failedOpen = NativeEngine.nInfo()
+            openKey = ""
+            recordAudit("oboe_stream_open_failed", "result=" + failedOpen.getOrElse(21) { 0 } +
+                " startResult=" + failedOpen.getOrElse(22) { 0 } +
+                " failures=" + failedOpen.getOrElse(23) { 0 } +
+                " formatFallbacks=" + failedOpen.getOrElse(25) { 0 })
+            return false
+        }
 
         var info = NativeEngine.nInfo()
         // OboeSink can internally fall back from an integer stream to float. Its caller's
@@ -216,7 +412,9 @@ object PlaybackEngine {
         val bitPerfectRouteOk = bp && info[8] == 1 && info[2] == 0 &&
             info[3] == intBits && info[0] == rate && sinkBits >= srcBits
         if (bp && !bitPerfectRouteOk) {
-            recordAudit("bitperfect_route_fallback", "requested=${intBits}-bit/${rate}Hz source=${srcBits}-bit actual=${info[3]}-bit/${info[0]}Hz resampled=${info[2]}")
+            bitPerfectFallbackReason = "actual Oboe route did not match requested " + intBits + "-bit/" + rate +
+                " Hz; actual=" + info[3] + "-bit/" + info[0] + " Hz resampled=" + info[2]
+            recordAudit("bitperfect_route_fallback", bitPerfectFallbackReason)
             NativeEngine.nClose()
             releaseRouting()
             bp = false
@@ -228,11 +426,19 @@ object PlaybackEngine {
         }
 
         bitPerfectActive = bp && bitPerfectRouteOk && !depthTruncated
+        if (bitPerfectActive) bitPerfectFallbackReason = ""
         bpIntBits = if (bitPerfectActive) info[3] else 0
         // Cache the effective route, not the user's requested preference. If BP fell back,
         // a later eligible file will get another chance to negotiate the DAC format.
         openKey = "$rate/$channels/$bp/$srcBits"
         NativeEngine.nSetPaused(!playing)
+        val liveInfo = NativeEngine.nInfo()
+        recordAudit("oboe_stream_opened", "rate=" + liveInfo.getOrElse(0) { 0 } +
+            " formatBits=" + liveInfo.getOrElse(29) { 0 } +
+            " bufferFrames=" + liveInfo.getOrElse(26) { 0 } +
+            " capacityFrames=" + liveInfo.getOrElse(27) { 0 } +
+            " burstFrames=" + liveInfo.getOrElse(28) { 0 } +
+            " resampled=" + (liveInfo.getOrElse(2) { 0 } == 1))
         changed()
         return true
     }
@@ -256,12 +462,16 @@ object PlaybackEngine {
             Thread.currentThread().interrupt()
             recordAudit("native_decoder_stop_wait", "waitMs=" + ((System.nanoTime() - waitStartedNs) / 1_000_000L) + " interrupted=true")
             lastError = "decoder shutdown interrupted"
+            recordAudit("native_decoder_stop_interrupted", lastError + " waitMs=" +
+                ((System.nanoTime() - waitStartedNs) / 1_000_000L))
             return false
         }
         val waitMs = (System.nanoTime() - waitStartedNs) / 1_000_000L
         recordAudit("native_decoder_stop_wait", "waitMs=" + waitMs + " alive=" + old.isAlive)
         if (old.isAlive) {
             lastError = "decoder shutdown timeout"
+            recordAudit("native_decoder_stop_timeout", lastError + " waitMs=" + waitMs +
+                " threadState=" + old.state.name)
             playing = false
             NativeEngine.nSetPaused(true)
             changed()
@@ -335,12 +545,15 @@ object PlaybackEngine {
     }
 
     // ---- transport used by notification buttons / MediaSession / audio focus ----------------------------------------
-    fun command(c: String) {
-        recordAudit("transport_command", "command=" + c)
+    fun command(c: String, source: String = "external") {
+        recordAudit("transport_command", "command=" + c + " source=" + source)
         when (c) {
             "play" -> if (mode == Mode.NATIVE) resumeNative() else web?.cmd("play")
-            "pause" -> if (mode == Mode.NATIVE) pauseNative() else web?.cmd("pause")
-            "toggle" -> command(if (playing) "pause" else "play")
+            "pause" -> {
+                if (source != "audio_focus") onExternalPause?.invoke()
+                if (mode == Mode.NATIVE) pauseNative() else web?.cmd("pause")
+            }
+            "toggle" -> command(if (playing) "pause" else "play", source)
             "next", "prev" -> web?.cmd(c)                // the queue lives in the page
             "stop" -> endSession()
         }
@@ -351,7 +564,9 @@ object PlaybackEngine {
         override fun run() {
             val p = player
             if (mode == Mode.NATIVE && p != null) {
-                if (!lostSeen && NativeEngine.nInfo()[6] == 1) {          // do NOT auto-reopen: after an unplug that would blast the phone speaker
+                val info = NativeEngine.nInfo()
+                sampleNativeDiagnostics(info)
+                if (!lostSeen && info.getOrElse(6) { 0 } == 1) { // do NOT auto-reopen: after an unplug that would blast the phone speaker
                     lostSeen = true; lostPosMs = positionMs(); playing = false; lastError = "output device lost"
                     recordAudit("native_output_device_lost", "positionMs=" + lostPosMs)
                     NativeEngine.nSetPaused(true); changed()
@@ -378,12 +593,38 @@ object PlaybackEngine {
         val o = JSONObject().put("mode", mode.name).put("playing", playing).put("title", title).put("artist", artist)
         if (mode == Mode.NATIVE) {
             val i = NativeEngine.nInfo()
+            val oboe = JSONObject()
+                .put("callbacks", i.getOrElse(9) { 0 }).put("callbackFrames", i.getOrElse(10) { 0 })
+                .put("callbackOverruns", i.getOrElse(11) { 0 }).put("oversizedCallbacks", i.getOrElse(12) { 0 })
+                .put("invalidCallbacks", i.getOrElse(13) { 0 }).put("callbackExceptions", i.getOrElse(14) { 0 })
+                .put("safetySilenceFrames", i.getOrElse(15) { 0 })
+                .put("lastCallbackUs", i.getOrElse(16) { 0 }).put("maxCallbackUs", i.getOrElse(17) { 0 })
+                .put("lastCallbackFrames", i.getOrElse(18) { 0 })
+                .put("errorBeforeClose", i.getOrElse(19) { 0 }).put("errorAfterClose", i.getOrElse(20) { 0 })
+                .put("openResult", i.getOrElse(21) { 0 }).put("startResult", i.getOrElse(22) { 0 })
+                .put("openFailures", i.getOrElse(23) { 0 }).put("exclusiveFallbacks", i.getOrElse(24) { 0 })
+                .put("formatFallbacks", i.getOrElse(25) { 0 })
+                .put("bufferFrames", i.getOrElse(26) { 0 }).put("bufferCapacityFrames", i.getOrElse(27) { 0 })
+                .put("framesPerBurst", i.getOrElse(28) { 0 }).put("actualFormatBits", i.getOrElse(29) { 0 })
+                .put("xrunCount", i.getOrElse(30) { -1 }).put("xrunResult", i.getOrElse(31) { 0 })
+                .put("xrunSupported", i.getOrElse(32) { 0 } == 1)
+                .put("streamLifecycleStateCode", i.getOrElse(33) { 0 })
+                .put("currentBufferFrames", i.getOrElse(34) { 0 })
+                .put("actualSampleRate", i.getOrElse(35) { 0 })
+                .put("actualChannelCount", i.getOrElse(36) { 0 })
+                .put("telemetryAvailable", i.size >= 37)
             o.put("positionMs", positionMs()).put("durationMs", durationMs).put("ended", endedSent)
+                .put("decoderAlive", player?.isAlive == true).put("outputOpen", i[0] > 0)
+                .put("pendingSeek", pendingNativeSeekMs != null).put("errorCode", errorCode(lastError))
                 .put("rate", i[0]).put("exclusive", i[1] == 1).put("resampled", i[2] == 1)
                 .put("intBits", i[3]).put("underruns", i[4]).put("limiter", i[5] == 1)
-                .put("bitPerfect", bitPerfectActive).put("bitPerfectRequested", wantBitPerfect).put("dac", dacName).put("error", lastError)
-                .put("deviceLost", lostSeen).put("srcBits", srcBits).put("decodeBits", decodeBits).put("lossless", lossless)
-                .put("depthTruncated", depthTruncated).put("srcChannels", srcChannels).put("srcRate", player?.rate ?: 0).put("gaplessCount", gaplessCount).put("crossfadeMs", xfadeMs)
+                .put("bitPerfect", bitPerfectActive).put("bitPerfectRequested", wantBitPerfect)
+                .put("bitPerfectFallbackReason", bitPerfectFallbackReason)
+                .put("dac", dacName).put("error", lastError).put("oboeDiagnostics", oboe)
+                .put("deviceLost", lostSeen || i.getOrElse(20) { 0 } != 0)
+                .put("srcBits", srcBits).put("decodeBits", decodeBits).put("lossless", lossless)
+                .put("depthTruncated", depthTruncated).put("srcChannels", srcChannels)
+                .put("srcRate", player?.rate ?: 0).put("gaplessCount", gaplessCount).put("crossfadeMs", xfadeMs)
         }
         return o.toString()
     }

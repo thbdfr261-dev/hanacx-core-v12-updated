@@ -15,7 +15,7 @@
     try { return !!getTrackArtwork(track); } catch (_) { return true; }
   }
 
-  function scheduleRender(track) {
+  function scheduleRender(track, options) {
     try {
       var current = state.songs[state.activeTrackIndex];
       if (track && current && String(current.id) === String(track.id)) {
@@ -23,6 +23,15 @@
         if (typeof syncNowPlayingCover === 'function') syncNowPlayingCover();
       }
     } catch (_) {}
+
+    // Artwork and metadata arrive asynchronously. Patch the affected Library row/card
+    // instead of destroying and rebuilding the whole page (which used to drop focus/scroll).
+    try {
+      if (track && typeof window.refreshLibraryTrackUi === 'function' &&
+          window.refreshLibraryTrackUi(track, !!(options && options.metadataChanged))) return;
+    } catch (_) {}
+
+    // Compatibility fallback for builds where the targeted UI helper is not loaded.
     if (renderTimer) return;
     renderTimer = setTimeout(function () {
       renderTimer = 0;
@@ -191,10 +200,11 @@
   async function warmOne(track) {
     if (!track) return;
     var restored = await restoreTrackMetadata(track);
-    if (restored) scheduleRender(track);
+    if (restored) scheduleRender(track, { metadataChanged: true });
     if (!track._metadataCacheChecked) {
       var embedded = await embeddedFor(track);
-      if (embedded.changed || embedded.artwork) scheduleRender(track);
+      if (embedded.changed || embedded.artwork)
+        scheduleRender(track, { metadataChanged: embedded.changed });
     }
     if (hasArtwork(track)) return;
     try { await lookupTrackArtwork(track); } catch (_) {}

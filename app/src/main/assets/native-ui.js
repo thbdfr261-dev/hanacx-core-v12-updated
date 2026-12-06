@@ -373,6 +373,13 @@
         S.durMs = st0.durationMs || 0; S.posMs = st0.positionMs || 0; S.t0 = now(); S.seekAt = 0;
         emit('durationchange'); emit('loadedmetadata'); emit('play'); emit('playing'); return;
       }
+      // WebView/MediaElement may assign the same src again during metadata, tab, or UI refreshes.
+      // Do not translate that idempotent assignment into a Native decoder stop/reopen cycle.
+      if (S.active && S.url === String(v) && !S.ended) {
+        var sameTrack = trackFor(String(v));
+        if (sameTrack) S.track = sameTrack;
+        return;
+      }
       var t = wanted() && v ? trackFor(String(v)) : null;
       if (t && t.isFile && (t._nativeFileId || t.fileName) && canPlayTrack(t) && startNative(t, String(v), 0)) return;
       if (S.active) { stopNative(); S.ended = false; }

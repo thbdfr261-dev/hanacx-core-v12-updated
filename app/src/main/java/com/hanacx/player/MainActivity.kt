@@ -83,6 +83,7 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AudioCrashDiagnostics.install(applicationContext)
         // Draw edge-to-edge; the web UI applies its own CSS safe-area insets.
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowInsetsControllerCompat(window, window.decorView).apply {
@@ -147,7 +148,22 @@ class MainActivity : AppCompatActivity() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
                 SafServer.serve(applicationContext, request) ?: loader.shouldInterceptRequest(request.url)
 
+            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
+                if (request.isForMainFrame) {
+                    PlaybackEngine.recordAudit("webview_main_frame_error",
+                        "code=" + error.errorCode + " description=" + (error.description?.toString() ?: "").take(160))
+                }
+            }
+
+            override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+                if (request.isForMainFrame) {
+                    PlaybackEngine.recordAudit("webview_main_frame_http_error",
+                        "status=" + response.statusCode + " reason=" + (response.reasonPhrase ?: "").take(120))
+                }
+            }
+
             override fun onPageFinished(view: WebView, url: String) {
+                PlaybackEngine.recordAudit("webview_page_finished", "main page load completed")
                 applyWebInsets()
                 val wait = maxOf(0L, 1200L - (System.currentTimeMillis() - shownAt))
                 cover.postDelayed({

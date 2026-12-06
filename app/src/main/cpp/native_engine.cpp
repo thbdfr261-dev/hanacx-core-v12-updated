@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstring>
 #include <memory>
+#include <limits>
 #include <mutex>
 #include <vector>
 #include "hanacx/crossfade.hpp"
@@ -125,6 +126,10 @@ struct Engine {
 
 Engine* g = nullptr;
 std::mutex gm;
+hanacx::OboeSink::DiagnosticsSnapshot gLastOboeDiagnostics;
+void saveOboeDiagnostics(const Engine* e) {
+    if (e) gLastOboeDiagnostics = e->sink.diagnostics();
+}
 hanacx::dsp::DspParams gDspParams;   // last parameters from Kotlin; re-applied to every new engine (one engine per track/open) - guarded by gm
 bool gHaveDsp = false;
 int gDither = 0;
@@ -230,11 +235,17 @@ extern "C" {
 JNIEXPORT jboolean JNICALL Java_com_hanacx_player_audio_NativeEngine_nOpen(
         JNIEnv*, jobject, jint rate, jint srcChannels, jint deviceId, jint intBits, jboolean exclusive, jboolean bitPerfect) {
     std::lock_guard<std::mutex> lk(gm);
-    if (g) { g->sink.stop(); delete g; g = nullptr; }
-    if (rate <= 0 || !hanacx::dsp::downmixSupported(srcChannels)) return JNI_FALSE;
+    if (g) { saveOboeDiagnostics(g); g->sink.stop(); delete g; g = nullptr; }
+    gLastOboeDiagnostics = {};
+    if (rate <= 0 || !hanacx::dsp::downmixSupported(srcChannels)) {
+        gLastOboeDiagnostics.openResult = -10001; // HANACX_INVALID_STREAM_CONFIG
+        gLastOboeDiagnostics.openFailures = 1;
+        return JNI_FALSE;
+    }
     const int channels = hanacx::dsp::downmixOutChannels(srcChannels);
     bool bp = bitPerfect == JNI_TRUE && srcChannels <= 2;          // a downmix changes samples: never "bit-perfect"
     auto* e = new Engine();
+    e->sink.resetDiagnostics();
     e->reqRate = rate; e->channels = channels; e->srcCh = srcChannels;
     e->dmx.assign((size_t)Engine::kDmxChunk * channels, 0.0f);
     e->xmix.assign((size_t)Engine::kMixChunk * (size_t)srcChannels, 0.0f); e->xf.reset(srcChannels);
@@ -267,7 +278,7 @@ JNIEXPORT jboolean JNICALL Java_com_hanacx_player_audio_NativeEngine_nOpen(
             oboeConverts = ok;
         }
     }
-    if (!ok) { delete e; return JNI_FALSE; }
+    if (!ok) { saveOboeDiagnostics(e); delete e; return JNI_FALSE; }
     if (!useRs) e->ring.allocate((size_t)(oboeConverts ? rate : std::max(devRate, 8000)), channels);
     const int dspRate = oboeConverts ? rate : devRate;
     e->devRate = devRate; e->oboeConverts = oboeConverts;
@@ -284,7 +295,7 @@ JNIEXPORT jboolean JNICALL Java_com_hanacx_player_audio_NativeEngine_nOpen(
     e->dsp.setVolume(gVolume, /*immediate=*/true);
     if (gHaveDsp) { e->dsp.publish(gDspParams); e->sink.setLimiter(gDspParams.limiterOn, gDspParams.limiterCeilingDb); }
     e->intBits.store(intBits);
-    if (!e->sink.start()) { e->sink.stop(); delete e; return JNI_FALSE; }
+    if (!e->sink.start()) { saveOboeDiagnostics(e); e->sink.stop(); delete e; return JNI_FALSE; }
     e->isOpen = true;
     g = e;
     LOGI("open file=%d Hz/%dch actual=%d excl=%d resampled=%d bitPerfect=%d limiter=%d dsp=%d", rate, srcChannels, e->sink.actualRate(),
@@ -294,7 +305,7 @@ JNIEXPORT jboolean JNICALL Java_com_hanacx_player_audio_NativeEngine_nOpen(
 
 JNIEXPORT void JNICALL Java_com_hanacx_player_audio_NativeEngine_nClose(JNIEnv*, jobject) {
     std::lock_guard<std::mutex> lk(gm);
-    if (g) { g->sink.stop(); delete g; g = nullptr; }
+    if (g) { saveOboeDiagnostics(g); g->sink.stop(); delete g; g = nullptr; }
 }
 
 JNIEXPORT void JNICALL Java_com_hanacx_player_audio_NativeEngine_nSetPaused(JNIEnv*, jobject, jboolean p) {
@@ -476,18 +487,43 @@ JNIEXPORT jlong JNICALL Java_com_hanacx_player_audio_NativeEngine_nPlayedFrames(
     return g ? (jlong)g->pos.srcAt(g->ring.readIndex()) : 0;                                                // source-rate frames
 }
 
-// [0]=actual device rate, [1]=exclusive, [2]=resampled (in-app SRC or Oboe), [3]=intBits actually used (0=float), [4]=underruns,
-// [5]=limiter on, [6]=device lost (reopen needed), [7]=source channels, [8]=bit-perfect in effect (DSP bypassed, samples untouched, rate native)
+// Stable indices [0..8] retain the original route contract. Additional fields are Oboe telemetry:
+// [9] callbacks, [10] callback frames, [11] callback budget overruns, [12] oversized callbacks,
+// [13] invalid callbacks, [14] callback exceptions, [15] safety-silence frames,
+// [16] last callback time (us), [17] max callback time (us), [18] last callback frames,
+// [19] error-before-close, [20] error-after-close, [21] last open result, [22] start result,
+// [23] open failures, [24] exclusive fallbacks, [25] format fallbacks,
+// [26] buffer frames, [27] buffer capacity, [28] frames per burst, [29] actual format bits,
+// [30] hardware XRun count (-1 unavailable), [31] XRun query result, [32] XRun supported,
+// [33] wrapper's atomic Oboe lifecycle state, [34] current buffer size, [35] actual sample rate, [36] actual channel count.
 JNIEXPORT jintArray JNICALL Java_com_hanacx_player_audio_NativeEngine_nInfo(JNIEnv* env, jobject) {
-    constexpr int kN = 9;
-    jint v[kN] = {0, 0, 0, 0, 0, 0, 0, 0, 0};
+    constexpr int kN = 37;
+    jint v[kN] = {};
     {
         std::lock_guard<std::mutex> lk(gm);
+        hanacx::OboeSink::DiagnosticsSnapshot d = g ? g->sink.diagnostics() : gLastOboeDiagnostics;
         if (g) {
             v[0] = g->sink.actualRate(); v[1] = g->sink.actualExclusive() ? 1 : 0; v[2] = g->resampled ? 1 : 0;
             v[3] = g->sink.actualIntBits(); v[4] = (jint)g->underruns.load(); v[5] = g->limiter ? 1 : 0;
             v[6] = (g->lost.load(std::memory_order_acquire) || g->sink.deviceLost()) ? 1 : 0; v[7] = g->srcCh; v[8] = g->bitPerfect ? 1 : 0;
         }
+        const auto jintSafe = [](uint64_t n) -> jint {
+            return n > static_cast<uint64_t>(std::numeric_limits<jint>::max())
+                ? std::numeric_limits<jint>::max() : static_cast<jint>(n);
+        };
+        v[9] = jintSafe(d.callbacks); v[10] = jintSafe(d.callbackFrames); v[11] = jintSafe(d.callbackOverruns);
+        v[12] = jintSafe(d.oversizedCallbacks); v[13] = jintSafe(d.invalidCallbacks);
+        v[14] = jintSafe(d.callbackExceptions); v[15] = jintSafe(d.safetySilenceFrames);
+        v[16] = jintSafe(static_cast<uint64_t>(std::max<int64_t>(0, d.lastCallbackUs)));
+        v[17] = jintSafe(static_cast<uint64_t>(std::max<int64_t>(0, d.maxCallbackUs)));
+        v[18] = d.lastCallbackFrames; v[19] = d.errorBeforeClose; v[20] = d.errorAfterClose;
+        v[21] = d.openResult; v[22] = d.startResult; v[23] = d.openFailures;
+        v[24] = d.exclusiveFallbacks; v[25] = d.formatFallbacks;
+        v[26] = d.bufferFrames; v[27] = d.bufferCapacityFrames;
+        v[28] = d.framesPerBurst; v[29] = d.actualFormatBits;
+        v[30] = d.xrunCount; v[31] = d.xrunResult; v[32] = d.xrunSupported;
+        v[33] = d.streamLifecycleState; v[34] = d.currentBufferFrames;
+        v[35] = d.actualSampleRate; v[36] = d.actualChannelCount;
     }
     jintArray out = env->NewIntArray(kN);
     env->SetIntArrayRegion(out, 0, kN, v);

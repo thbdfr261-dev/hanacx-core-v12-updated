@@ -252,14 +252,15 @@
         function renderSettingsAuditPanel() {
             return '<div class="flex flex-col gap-3" id="hx-full-system-audit">' +
                 '<div class="aura-card p-4 flex flex-col gap-3">' +
-                    '<div><h4 class="text-xs font-semibold">HANAC-X // FULL SYSTEM INTELLIGENCE</h4><p class="micro-label mt-1" style="color:var(--text-secondary)">10 modules · Read only · No PCM · No playback interruption</p></div>' +
-                    '<p class="micro-label" style="color:var(--text-secondary)">ตรวจสถานะแอป, UI, คลังเพลง, วิทยุ, Playback, DSP, Android, Settings, Performance, Security และ Build ตามหลักฐานจริง</p>' +
-                    '<div class="grid grid-cols-2 gap-2"><button onclick="hxRunFullSystemAudit()" class="py-3 aura-ctrl aura-accent-pill text-xs font-semibold">ตรวจสอบทั้งแอป</button><button onclick="hxCopyFullSystemAudit()" class="py-3 aura-ctrl aura-subsurface text-xs font-semibold">คัดลอก JSON</button></div>' +
-                    '<div id="hx-audit-summary" class="aura-subsurface p-3 micro-label" aria-live="polite">ยังไม่มีผลตรวจ — กดตรวจสอบทั้งแอป</div>' +
+                    '<div><h4 class="text-xs font-semibold">HANAC-X // DEEP AUDIO &amp; SYSTEM DIAGNOSTICS</h4><p class="micro-label mt-1" style="color:var(--text-secondary)">12 modules · Passive monitor · UI performance metrics · Read only · No PCM capture</p></div>' +
+                    '<p class="micro-label" style="color:var(--text-secondary)">เฝ้าดู Web Audio, Media, Native Bridge, Decoder, JNI, Oboe Callback, Buffer, Route, DSP, Android และ Crash Evidence อัตโนมัติ โดยไม่สั่งหยุดหรือเปลี่ยนเสียง</p>' +
+                    '<div class="aura-subsurface p-3 flex flex-col gap-1"><span class="text-xs font-semibold">AUTO MONITOR</span><span id="hx-audit-live" class="micro-label" style="color:var(--text-secondary)">เก็บเฉพาะเหตุการณ์และตัวเลขสถานะเป็นช่วง ๆ ขณะ WebView ทำงาน — ไม่บันทึกเสียงดิบ</span></div>' +
+                    '<div class="grid grid-cols-2 gap-2"><button onclick="hxRunFullSystemAudit()" class="py-3 aura-ctrl aura-accent-pill text-xs font-semibold">ตรวจทั้งหมดตอนนี้</button><button onclick="hxCopyFullSystemAudit()" class="py-3 aura-ctrl aura-subsurface text-xs font-semibold">คัดลอกผลล่าสุด (JSON)</button></div>' +
+                    '<div id="hx-audit-summary" class="aura-subsurface p-3 micro-label" aria-live="polite">ยังไม่มี Snapshot — แตะตรวจทั้งหมดหรือคัดลอกเพื่อสร้างผลล่าสุด</div>' +
                 '</div>' +
                 '<div class="aura-card p-4 flex flex-col gap-2"><h4 class="text-xs font-semibold">MODULE CHECKS</h4><div id="hx-audit-checks" class="flex flex-col gap-3">รอเริ่มตรวจสอบ</div></div>' +
-                '<div class="aura-card p-4 flex flex-col gap-2"><h4 class="text-xs font-semibold">EVENT TRACE</h4><pre id="hx-audit-events" class="aura-subsurface p-3 micro-label whitespace-pre-wrap break-words" style="max-height:18rem;overflow:auto">ยังไม่มีข้อมูล</pre></div>' +
-                '<div class="aura-card p-4 flex flex-col gap-2"><h4 class="text-xs font-semibold">FULL JSON REPORT</h4><pre id="hx-audit-report" class="aura-subsurface p-3 micro-label whitespace-pre-wrap break-words" style="max-height:24rem;overflow:auto">กดตรวจสอบเพื่อสร้างรายงาน</pre><p class="micro-label" style="color:var(--text-muted)">PASS คือผ่านเฉพาะรายการที่ตรวจได้ · NOT_TESTED คือยังไม่มีหลักฐาน · เสียงจริงและ CI ต้องตรวจภายนอก</p></div>' +
+                '<div class="aura-card p-4 flex flex-col gap-2"><h4 class="text-xs font-semibold">AUTO DIAGNOSTIC EVENTS</h4><pre id="hx-audit-events" class="aura-subsurface p-3 micro-label whitespace-pre-wrap break-words" style="max-height:18rem;overflow:auto">ยังไม่มีข้อมูล</pre></div>' +
+                '<div class="aura-card p-4 flex flex-col gap-2"><h4 class="text-xs font-semibold">COPYABLE JSON EVIDENCE</h4><pre id="hx-audit-report" class="aura-subsurface p-3 micro-label whitespace-pre-wrap break-words" style="max-height:24rem;overflow:auto">กดตรวจหรือคัดลอกเพื่อสร้าง Snapshot</pre><p class="micro-label" style="color:var(--text-muted)">PASS คือผ่านเฉพาะข้อมูลที่อ่านได้ · WARNING คือพบสัญญาณผิดปกติ · FAIL คือพบข้อผิดพลาด · NOT_TESTED คือยังไม่มีหลักฐานจริง</p></div>' +
             '</div>';
         }
 

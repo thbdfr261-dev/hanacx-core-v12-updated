@@ -156,14 +156,14 @@
         if (r.country === 'FAV') {
           r.loading = false;
           r.error = null;
-          if (state.currentTab === 'radio') renderApp();
+          if (state.currentTab === 'radio') refreshRadioStationsPanel();
           return;
         }
 
         const reqId = ++fetchSeqId;
         r.loading = true;
         r.error = null;
-        if (state.currentTab === 'radio') renderApp();
+        if (state.currentTab === 'radio') refreshRadioStationsPanel();
 
         const params = new URLSearchParams({ limit: '45', hidebroken: 'true', order: 'clickcount', reverse: 'true' });
         if (r.country !== 'GLOBAL') params.set('countrycode', r.country);
@@ -197,18 +197,32 @@
         }
 
         r.loading = false;
-        if (state.currentTab === 'radio') renderApp();
+        if (state.currentTab === 'radio') refreshRadioStationsPanel();
       };
 
-      window.selectRadioCountry = (code) => { state.radio.country = code; fetchGlobalRadioStations(); };
-      window.selectRadioGenre = (gid) => { state.radio.genre = gid; fetchGlobalRadioStations(); };
+      window.selectRadioCountry = (code) => {
+        if (state.radio.country === code) return;
+        state.radio.country = code;
+        state.radio.loading = code !== 'FAV';
+        state.radio.error = null;
+        renderApp(); // filter structure changes (FAV hides genres); search typing never calls this.
+        fetchGlobalRadioStations();
+      };
+      window.selectRadioGenre = (gid) => {
+        if (state.radio.genre === gid) return;
+        state.radio.genre = gid;
+        state.radio.loading = true;
+        state.radio.error = null;
+        renderApp(); // update selected chip while a deliberate filter change is applied.
+        fetchGlobalRadioStations();
+      };
       window.onRadioSearchInput = (val) => {
         state.radio.searchQuery = val;
         clearTimeout(searchDebounceTimer);
         searchDebounceTimer = setTimeout(() => {
-          if (state.radio.country === 'FAV') renderApp();
+          if (state.radio.country === 'FAV') refreshRadioStationsPanel();
           else fetchGlobalRadioStations();
-        }, 380);
+        }, 320);
       };
 
       window.toggleFavoriteStation = (st) => {
@@ -377,29 +391,115 @@
 
       function getVisibleRadioStations() {
         const r = state.radio;
-        if (r.country === 'FAV') {
-          const q = r.searchQuery.trim().toLowerCase();
-          return q ? r.favorites.filter(s => s.name.toLowerCase().includes(q) || (s.state || '').toLowerCase().includes(q)) : r.favorites;
-        }
-        return r.stations;
+        const source = r.country === 'FAV' ? r.favorites : r.stations;
+        const q = String(r.searchQuery || '').trim().toLowerCase();
+        if (!q) return source;
+        return source.filter(st => [
+          st && st.name, st && st.state, st && st.tags, st && st.codec,
+          st && st.countrycode, st && st.bitrate
+        ].some(value => String(value == null ? '' : value).toLowerCase().includes(q)));
       }
 
       function escapeHtml(str) {
         return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
       }
 
-      window.renderRadioTab = () => {
+      function renderRadioStationsPanel() {
         const r = state.radio;
         const active = r.activeStation;
-        const isLivePlaying = state.isPlaying && state.sourceType === 'stream' && active;
         const visibleStations = getVisibleRadioStations();
         const activeCountryMeta = RADIO_COUNTRIES.find(c => c.id === r.country) || RADIO_COUNTRIES[1];
+        if (r.error) {
+          return `
+            <div class="p-3 aura-subsurface border border-amber-500/40 tnum micro-label text-amber-300 flex items-center justify-between gap-2 mb-2" role="status">
+              <span>${escapeHtml(r.error)}</span>
+            </div>` + renderRadioStationsContent(r, active, visibleStations, activeCountryMeta);
+        }
+        return renderRadioStationsContent(r, active, visibleStations, activeCountryMeta);
+      }
+
+      function renderRadioStationsContent(r, active, visibleStations, activeCountryMeta) {
+        // Keep usable results on screen while refreshing. A full-screen spinner is
+        // shown only when there is no matching content to preserve.
+        if (r.loading && !visibleStations.length) {
+          return `
+            <div class="aura-card p-10 flex flex-col items-center justify-center text-center gap-2.5" role="status" aria-live="polite">
+              <svg viewBox="0 0 24 24" class="w-6 h-6 animate-spin" fill="none" stroke="var(--accent)" stroke-width="2" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9"></path></svg>
+              <p class="text-xs font-semibold">กำลังค้นหาคลื่นวิทยุ (${activeCountryMeta.flag} ${activeCountryMeta.label})...</p>
+              <p class="tnum micro-label" style="color: var(--text-secondary);">กำลังโหลดรายชื่อสถานี</p>
+            </div>`;
+        }
+        const refreshStatus = r.loading ? `
+          <div class="px-3 py-2 aura-subsurface flex items-center gap-2 micro-label" role="status" aria-live="polite">
+            <svg viewBox="0 0 24 24" class="w-3.5 h-3.5 animate-spin shrink-0" fill="none" stroke="var(--accent)" stroke-width="2" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9"></path></svg>
+            <span>กำลังอัปเดตรายชื่อ — ยังเลือกฟังสถานีที่แสดงอยู่ได้</span>
+          </div>` : '';
+        if (!visibleStations.length) {
+          return `
+            <div class="aura-card p-8 flex flex-col items-center justify-center text-center gap-2">
+              <svg viewBox="0 0 24 24" class="w-7 h-7 opacity-60" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="8"></circle><path d="M4 12h16M12 4a12 12 0 0 1 0 16M12 4a12 12 0 0 0 0 16"></path></svg>
+              <h4 class="text-xs font-semibold">${r.country === 'FAV' ? 'ยังไม่มีสถานีวิทยุในรายการโปรด' : 'ไม่พบคลื่นวิทยุที่ตรงกับคำค้นหา'}</h4>
+              <p class="micro-label max-w-xs" style="color: var(--text-secondary);">${r.country === 'FAV'
+                ? 'กดไอคอนรูปดาวด้านขวาของสถานีที่ชอบเพื่อบันทึกไว้ฟังทันที'
+                : 'ลองเปลี่ยนหมวดหมู่แนวเพลง หรือใส่ Direct Stream URL'}</p>
+            </div>`;
+        }
+        return `
+          ${refreshStatus}
+          <div class="flex flex-col gap-2 hx-list-grid" style="--hx-min:22rem">
+            ${visibleStations.map((st, idx) => {
+              const isCurrent = state.sourceType === 'stream' && active?.url === st.url;
+              const isPlayingThis = isCurrent && state.isPlaying;
+              const isFav = r.favorites.some(f => f.url === st.url);
+              const isHiFi = (st.bitrate || 0) >= 192;
+              return `
+                <div class="${isCurrent ? 'aura-card-active' : 'aura-card'} p-3 flex items-center justify-between gap-3 hx-radio-station-card">
+                  <div class="flex items-center gap-3 min-w-0 flex-1 cursor-pointer" onclick="playRadioStationByIndex(${idx})">
+                    <div class="w-11 h-11 aura-subsurface aura-ctrl flex items-center justify-center overflow-hidden shrink-0 relative hx-radio-station-logo">
+                      ${st.favicon
+                        ? `<img src="${escapeHtml(st.favicon)}" alt="" loading="lazy" decoding="async" width="44" height="44" class="w-full h-full object-cover" onerror="this.classList.add('hidden')">`
+                        : `<span class="text-base">${getFlagEmoji(st.countrycode)}</span>`}
+                    </div>
+                    <div class="min-w-0 flex-1">
+                      <div class="flex items-center gap-1.5">
+                        <h4 class="text-xs font-semibold truncate">${escapeHtml(st.name)}</h4>
+                        ${isHiFi ? `<span class="tnum text-[10px] px-1.5 py-0.2 aura-ctrl aura-accent-soft font-bold shrink-0">HI-FI</span>` : ''}
+                      </div>
+                      <p class="tnum micro-label truncate mt-0.5" style="color: var(--text-secondary);">
+                        ${getFlagEmoji(st.countrycode)} ${escapeHtml(st.codec || 'MP3')} ${st.bitrate || 128}k${/^http:\/\//i.test(st.url || '') ? ' • HTTP' : ''} • ${escapeHtml(st.state || 'Online Radio')}
+                      </p>
+                    </div>
+                  </div>
+                  <div class="flex items-center gap-1.5 shrink-0">
+                    <button type="button" onclick="toggleFavoriteByIndex(${idx})" aria-label="${isFav ? 'นำออกจากรายการโปรด' : 'เพิ่มในรายการโปรด'}" aria-pressed="${isFav}" class="w-9 h-9 aura-ctrl aura-subsurface flex items-center justify-center" title="รายการโปรด">
+                      <svg viewBox="0 0 24 24" class="w-4 h-4" fill="${isFav ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.8" style="${isFav ? 'color:var(--accent)' : ''}" aria-hidden="true"><path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3Z"></path></svg>
+                    </button>
+                    <button type="button" onclick="playRadioStationByIndex(${idx})" aria-label="${isPlayingThis ? 'หยุดชั่วคราว' : 'เล่นสถานี'}" class="w-9 h-9 aura-ctrl ${isPlayingThis ? 'aura-accent-pill' : 'aura-subsurface'} flex items-center justify-center">
+                      ${isPlayingThis
+                        ? '<svg viewBox="0 0 24 24" class="w-4 h-4" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"></rect><rect x="14" y="4" width="4" height="16" rx="1"></rect></svg>'
+                        : '<svg viewBox="0 0 24 24" class="w-4 h-4 ml-0.5" fill="currentColor" aria-hidden="true"><path d="M7 4.8c0-.8.9-1.3 1.6-.9l11 7.1a1.2 1.2 0 0 1 0 2L8.6 20c-.7.4-1.6-.1-1.6-.9V4.8Z"></path></svg>'}
+                    </button>
+                  </div>
+                </div>`;
+            }).join('')}
+          </div>`;
+      }
+
+      function refreshRadioStationsPanel() {
+        const host = document.getElementById('radio-stations-list');
+        if (!host || state.currentTab !== 'radio') return false;
+        host.setAttribute('aria-busy', String(!!state.radio.loading));
+        host.innerHTML = renderRadioStationsPanel();
+        return true;
+      }
+
+      window.renderRadioTab = () => {
+        const r = state.radio;
+        const isLivePlaying = state.isPlaying && state.sourceType === 'stream' && !!r.activeStation;
 
         if (!r.loading && r.stations.length === 0 && r.country !== 'FAV' && !r.error) {
           setTimeout(() => fetchGlobalRadioStations(), 10);
         }
-
-        const isActiveFav = active && r.favorites.some(f => f.url === active.url);
 
         return `
           <div class="flex flex-col gap-4">
@@ -450,7 +550,7 @@
             <!-- Country / Favorites Selector Pills -->
             <div class="aura-card p-1.5 grid grid-cols-2 min-[420px]:grid-cols-3 sm:grid-cols-6 gap-1.5 hx-radio-country-grid">
               ${RADIO_COUNTRIES.map(c => `
-                <button onclick="selectRadioCountry('${c.id}')" class="py-2 px-2 aura-ctrl tnum micro-label font-semibold flex items-center justify-center gap-1.5 transition-all hx-radio-country-btn ${r.country === c.id ? 'aura-accent-pill shadow-sm' : 'opacity-75 hover:opacity-100'}">
+                <button type="button" onclick="selectRadioCountry('${c.id}')" data-radio-country="${c.id}" aria-pressed="${r.country === c.id}" class="py-2 px-2 aura-ctrl tnum micro-label font-semibold flex items-center justify-center gap-1.5 transition-all hx-radio-country-btn ${r.country === c.id ? 'aura-accent-pill shadow-sm' : 'opacity-75 hover:opacity-100'}">
                   <span>${c.flag}</span>
                   <span>${c.label}${c.id === 'FAV' ? ` (${r.favorites.length})` : ''}</span>
                 </button>
@@ -462,7 +562,7 @@
               <div class="flex items-center gap-2">
                 <div class="relative flex-1">
                   <i data-lucide="search" class="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4" style="color: var(--text-muted);"></i>
-                  <input type="text" value="${escapeHtml(r.searchQuery)}" oninput="onRadioSearchInput(this.value)" placeholder="ค้นหาชื่อคลื่นวิทยุ หรือแนวเพลง..." class="w-full aura-subsurface pl-10 pr-4 py-2.5 text-xs outline-none">
+                  <input id="radio-search-input" type="search" value="${escapeHtml(r.searchQuery)}" oninput="onRadioSearchInput(this.value)" aria-label="ค้นหาสถานีวิทยุหรือแนวเพลง" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="ค้นหาชื่อคลื่นวิทยุ หรือแนวเพลง..." class="w-full aura-subsurface pl-10 pr-4 py-2.5 text-xs outline-none">
                 </div>
                 <button onclick="fetchGlobalRadioStations()" class="px-3.5 py-2.5 aura-ctrl aura-card tnum micro-label font-semibold flex items-center gap-1.5 shrink-0" title="รีเฟรชรายการคลื่น">
                   <i data-lucide="refresh-cw" class="w-3.5 h-3.5 ${r.loading ? 'animate-spin' : ''}"></i>
@@ -473,7 +573,7 @@
               ${r.country !== 'FAV' ? `
                 <div class="flex items-center gap-1.5 overflow-x-auto custom-scrollbar pb-1 hx-radio-genre-row">
                   ${RADIO_GENRES.map(g => `
-                    <button onclick="selectRadioGenre('${g.id}')" class="px-3 py-2 aura-ctrl tnum micro-label font-semibold whitespace-nowrap transition-all hx-radio-genre-btn ${r.genre === g.id ? 'aura-accent-soft' : 'aura-subsurface opacity-75 hover:opacity-100'}">
+                    <button type="button" onclick="selectRadioGenre('${g.id}')" data-radio-genre="${g.id}" aria-pressed="${r.genre === g.id}" class="px-3 py-2 aura-ctrl tnum micro-label font-semibold whitespace-nowrap transition-all hx-radio-genre-btn ${r.genre === g.id ? 'aura-accent-soft' : 'aura-subsurface opacity-75 hover:opacity-100'}">
                       ${g.label}
                     </button>
                   `).join('')}
@@ -481,65 +581,7 @@
               ` : ''}
             </div>
 
-            ${r.error ? `
-              <div class="p-3 aura-subsurface border border-amber-500/40 tnum micro-label text-amber-300 flex items-center justify-between gap-2">
-                <span>${escapeHtml(r.error)}</span>
-              </div>
-            ` : ''}
-
-            <!-- Stations List -->
-            ${r.loading ? `
-              <div class="aura-card p-10 flex flex-col items-center justify-center text-center gap-2.5">
-                <i data-lucide="loader-2" class="w-6 h-6 animate-spin" style="color: var(--accent);"></i>
-                <p class="text-xs font-semibold">กำลังค้นหาคลื่นวิทยุ (${activeCountryMeta.flag} ${activeCountryMeta.label})...</p>
-                <p class="tnum micro-label" style="color: var(--text-secondary);">ดึงสตรีม HTTPS ตรงเข้าท่อ HANAC-X Float32 PEQ</p>
-              </div>
-            ` : visibleStations.length === 0 ? `
-              <div class="aura-card p-8 flex flex-col items-center justify-center text-center gap-2">
-                <i data-lucide="radio" class="w-7 h-7 opacity-60"></i>
-                <h4 class="text-xs font-semibold">${r.country === 'FAV' ? 'ยังไม่มีสถานีวิทยุในรายการโปรด' : 'ไม่พบคลื่นวิทยุที่ตรงกับคำค้นหา'}</h4>
-                <p class="micro-label max-w-xs" style="color: var(--text-secondary);">
-                  ${r.country === 'FAV' ? 'กดไอคอนรูปดาว ⭐ ด้านขวาของสถานีที่ชอบเพื่อบันทึกไว้ฟังทันที' : 'ลองเปลี่ยนหมวดหมู่แนวเพลง หรือกด "+ วางลิงก์ URL" เพื่อใส่สตรีมเอง'}
-                </p>
-              </div>
-            ` : `
-              <div class="flex flex-col gap-2 hx-list-grid" style="--hx-min:22rem"> ${visibleStations.map((st, idx) => {
-                  const isCurrent = state.sourceType === 'stream' && active?.url === st.url;
-                  const isPlayingThis = isCurrent && state.isPlaying;
-                  const isFav = r.favorites.some(f => f.url === st.url);
-                  const isHiFi = (st.bitrate || 0) >= 192;
-                  return `
-                    <div class="${isCurrent ? 'aura-card-active' : 'aura-card'} p-3 flex items-center justify-between gap-3 transition-all hx-radio-station-card">
-                      <div class="flex items-center gap-3 min-w-0 flex-1 cursor-pointer" onclick="playRadioStationByIndex(${idx})">
-                        <div class="w-11 h-11 aura-subsurface aura-ctrl flex items-center justify-center overflow-hidden shrink-0 relative">
-                          ${st.favicon
-                            ? `<img src="${escapeHtml(st.favicon)}" alt="" class="w-full h-full object-cover" onerror="this.style.display='none'">`
-                            : `<span class="text-base">${getFlagEmoji(st.countrycode)}</span>`
-                          }
-                        </div>
-                        <div class="min-w-0 flex-1">
-                          <div class="flex items-center gap-1.5">
-                            <h4 class="text-xs font-semibold truncate">${escapeHtml(st.name)}</h4>
-                            ${isHiFi ? `<span class="tnum text-[10px] px-1.5 py-0.2 aura-ctrl aura-accent-soft font-bold shrink-0">HI-FI</span>` : ''}
-                          </div>
-                          <p class="tnum micro-label truncate mt-0.5" style="color: var(--text-secondary);">
-                            ${getFlagEmoji(st.countrycode)} ${escapeHtml(st.codec || 'MP3')} ${st.bitrate || 128}k${/^http:\/\//i.test(st.url || '') ? ' • HTTP' : ''} • ${escapeHtml(st.state || 'Online Radio')}
-                          </p>
-                        </div>
-                      </div>
-                      <div class="flex items-center gap-1.5 shrink-0">
-                        <button onclick="toggleFavoriteByIndex(${idx})" class="w-8 h-8 aura-ctrl aura-subsurface flex items-center justify-center" title="รายการโปรด">
-                          <i data-lucide="star" class="w-3.5 h-3.5 ${isFav ? 'fill-current' : ''}" style="${isFav ? 'color: var(--accent);' : ''}"></i>
-                        </button>
-                        <button onclick="playRadioStationByIndex(${idx})" class="w-8 h-8 aura-ctrl ${isPlayingThis ? 'aura-accent-pill' : 'aura-subsurface'} flex items-center justify-center">
-                          <i data-lucide="${isPlayingThis ? 'pause' : 'play'}" class="w-3.5 h-3.5 fill-current ${isPlayingThis ? '' : 'ml-0.5'}"></i>
-                        </button>
-                      </div>
-                    </div>
-                  `;
-                }).join('')}
-              </div>
-            `}
+            <div id="radio-stations-list">${renderRadioStationsPanel()}</div>
           </div>
         `;
       };
