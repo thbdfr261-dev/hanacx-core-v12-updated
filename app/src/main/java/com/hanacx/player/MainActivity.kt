@@ -9,6 +9,8 @@ import android.os.SystemClock
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.content.Intent
+import android.content.ClipboardManager
+import android.content.ClipData
 import android.net.Uri
 import android.os.Bundle
 import android.view.View
@@ -23,6 +25,8 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.Button
+import android.widget.LinearLayout
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
@@ -229,14 +233,33 @@ class MainActivity : AppCompatActivity() {
                 try { view.destroy() } catch (_: Exception) {}
                 if (::cover.isInitialized) cover.visibility = View.GONE
                 if (::rootContainer.isInitialized) {
-                    val fallback = TextView(this@MainActivity).apply {
-                        text = "HANAC-X หน้าจอ WebView หยุดทำงาน\nระบบบันทึกเหตุการณ์ไว้แล้ว\nกรุณาปิดและเปิดแอปใหม่เพื่อกู้คืน"
-                        setTextColor(Color.WHITE)
-                        textSize = 15f
+                    val fallback = LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.VERTICAL
                         gravity = Gravity.CENTER
                         setPadding(32, 32, 32, 32)
                         setBackgroundColor(Color.BLACK)
                     }
+                    val message = TextView(this@MainActivity).apply {
+                        text = "HANAC-X หน้าจอ WebView หยุดทำงาน\nระบบบันทึกเหตุการณ์ไว้แล้ว\nคัดลอกหลักฐานก่อนปิดและเปิดแอปใหม่"
+                        setTextColor(Color.WHITE)
+                        textSize = 15f
+                        gravity = Gravity.CENTER
+                    }
+                    val copyEvidence = Button(this@MainActivity).apply {
+                        text = "คัดลอกหลักฐาน JSON"
+                        setOnClickListener {
+                            val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                            clipboard.setPrimaryClip(ClipData.newPlainText(
+                                "HANAC-X diagnostics", PlaybackEngine.auditReportJson()))
+                            text = "คัดลอกหลักฐานแล้ว"
+                        }
+                    }
+                    fallback.addView(message, LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                    fallback.addView(copyEvidence, LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        topMargin = (20 * resources.displayMetrics.density).toInt()
+                    })
                     rootContainer.addView(fallback, FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
                 }
