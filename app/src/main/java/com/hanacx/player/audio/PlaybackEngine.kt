@@ -97,7 +97,16 @@ object PlaybackEngine {
             .put("code", auditCode(event, detail))
             .put("detail", detail.take(500)).put("mode", mode.name).put("playing", playing)
             .put("thread", Thread.currentThread().name)
-        if (auditEvents.size >= 160) auditEvents.removeFirst()
+        if (auditEvents.size >= 160) {
+            // Keep lifecycle capability markers available for Full System Audit even
+            // after ordinary diagnostic events have filled the bounded ring buffer.
+            val removable = auditEvents.firstOrNull {
+                val name = it.optString("event")
+                name != "main_thread_watchdog_started" &&
+                    name != "webview_renderer_monitor_installed"
+            }
+            if (removable != null) auditEvents.remove(removable) else auditEvents.removeFirst()
+        }
         auditEvents.addLast(item)
     }
     @Synchronized fun auditReportJson(): String {
