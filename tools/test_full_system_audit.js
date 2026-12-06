@@ -85,7 +85,11 @@ function fixture(options) {
   };
   const hxAudio = {
     ctx: { state: 'running', sampleRate: 48000 },
-    audioEl: { paused: false, ended: false, currentTime: Number(options.currentTime || 12), readyState: 4, networkState: 1, error: null },
+    audioEl: { paused: false, ended: false, currentTime: Number(options.currentTime || 12),
+      src: options.mediaSrc === undefined ? 'file:///sample.mp3' : options.mediaSrc,
+      currentSrc: options.mediaSrc === undefined ? 'file:///sample.mp3' : options.mediaSrc,
+      readyState: options.readyState === undefined ? 4 : options.readyState,
+      networkState: 1, seeking: false, duration: 240, error: null },
     syncDsp: function () {}
   };
   const storage = { length: 1, writes: 0, setItem: function () { this.writes++; } };
@@ -147,6 +151,30 @@ const webStallReport = webStall.context.window.hxRunFullSystemAudit();
 assert.ok(webStallReport.passiveMonitor.recentEvents.some(x => x.code === 'WEB_PLAYBACK_STALLED'),
   'stationary currentTime during active ready playback must be reported as a Web playback stall');
 
+// HAVE_CURRENT_DATA (readyState=2) is not automatically buffering: a stalled live
+// stream with a current frame must still be eligible for the playback-stall detector.
+const liveCurrentData = fixture({ sourceType: 'stream', readyState: 2 });
+liveCurrentData.context.window.hxRunFullSystemAudit();
+for (let i = 0; i < 5; i++) {
+  liveCurrentData.advance(2500);
+  liveCurrentData.listeners.monitor();
+}
+const liveCurrentDataReport = liveCurrentData.context.window.hxRunFullSystemAudit();
+assert.ok(liveCurrentDataReport.passiveMonitor.recentEvents.some(x => x.code === 'WEB_PLAYBACK_STALLED'),
+  'stalled live media at HAVE_CURRENT_DATA must not be hidden by a false buffering classification');
+assert.ok(!liveCurrentDataReport.passiveMonitor.recentEvents.some(x => x.code === 'WEB_MEDIA_BUFFERING_TIMEOUT'),
+  'HAVE_CURRENT_DATA alone must not produce a buffering timeout');
+
+const missingSource = fixture({ mediaSrc: '' });
+missingSource.context.window.hxRunFullSystemAudit();
+for (let i = 0; i < 5; i++) {
+  missingSource.advance(2500);
+  missingSource.listeners.monitor();
+}
+const missingSourceReport = missingSource.context.window.hxRunFullSystemAudit();
+assert.ok(!missingSourceReport.passiveMonitor.recentEvents.some(x => x.code === 'WEB_PLAYBACK_STALLED'),
+  'an empty media source must not be reported as a playback stall');
+
 // Background timer throttling must not be counted as playback or Native callback stall time.
 const backgrounded = fixture();
 backgrounded.context.window.hxRunFullSystemAudit();
@@ -165,6 +193,27 @@ assert.ok(!foregroundReport.passiveMonitor.recentEvents.some(x => x.code === 'WE
   'background timer throttling must reset the Web playback stall baseline on foreground return');
 assert.ok(!foregroundReport.passiveMonitor.recentEvents.some(x => x.code === 'OBOE_CALLBACK_STALLED'),
   'background timer throttling must reset Native callback comparison baselines');
+
+// Exercise the Native branch explicitly: callbacks advance normally after foreground
+// return, so the 30-second background gap must not trigger a false callback-stall event.
+const nativeBackgrounded = fixture({ nativeMode: 'NATIVE', outputOpen: true, decoderAlive: true,
+  oboeDiagnostics: { callbacks: 10, callbackFrames: 1920 } });
+nativeBackgrounded.context.window.hxRunFullSystemAudit();
+nativeBackgrounded.listeners.monitor();
+nativeBackgrounded.context.document.hidden = true;
+nativeBackgrounded.listeners['document:visibilitychange']();
+nativeBackgrounded.advance(30000);
+nativeBackgrounded.listeners.monitor();
+nativeBackgrounded.context.document.hidden = false;
+nativeBackgrounded.listeners['document:visibilitychange']();
+for (let i = 0; i < 4; i++) {
+  nativeBackgrounded.options.oboeDiagnostics.callbacks++;
+  nativeBackgrounded.advance(2500);
+  nativeBackgrounded.listeners.monitor();
+}
+const nativeForegroundReport = nativeBackgrounded.context.window.hxRunFullSystemAudit();
+assert.ok(!nativeForegroundReport.passiveMonitor.recentEvents.some(x => x.code === 'OBOE_CALLBACK_STALLED'),
+  'advancing Native callbacks after foreground return must not report the background interval as a stall');
 
 const radioStall = fixture({ sourceType: 'stream', radioState: {
   watchdogEnabled: true, stallCount: 2, lastStallAt: 99900, lastRecoveryReason: 'stall',
