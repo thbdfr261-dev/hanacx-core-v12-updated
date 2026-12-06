@@ -72,6 +72,7 @@
     } else if (!active) monitorLatches[key] = false;
   }
   function passiveMonitorTick() {
+    if (safe(function () { return !!document.hidden; }, false)) return;
     monitorTicks++;
     var app = stateRef(), audio = audioRef();
     var native = safe(function () { return window.HanacNative || null; }, null);
@@ -252,7 +253,19 @@
       monitorTimerAvailable = true;
     }
     if (document && typeof document.addEventListener === 'function')
-      document.addEventListener('visibilitychange', passiveMonitorTick);
+      document.addEventListener('visibilitychange', function () {
+        // WebView timers may be heavily throttled in the background. Reset time-based
+        // baselines on both edges so elapsed wall time is never misreported as a stall.
+        monitorPrevious = null;
+        monitorStallTicks = 0;
+        monitorStallReported = false;
+        var now = Date.now(), audio = audioRef(), media = audio && audio.audioEl ? audio.audioEl : null;
+        mediaProgress.src = media ? String(media.currentSrc || media.src || '') : '';
+        mediaProgress.currentTime = media ? Number(media.currentTime || 0) : null;
+        mediaProgress.lastAdvanceAt = now;
+        mediaProgress.lastBufferAt = 0;
+        if (!safe(function () { return !!document.hidden; }, false)) passiveMonitorTick();
+      });
   });
 
   function runAudit() {
