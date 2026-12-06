@@ -73,6 +73,8 @@ object PlaybackEngine {
             value.contains("stream_open_failed") || value.contains("oboe open failed") -> "OBOE_OPEN_FAILED"
             value.contains("open_fallback") -> "OBOE_OPEN_FALLBACK"
             value.contains("bitperfect_route_fallback") -> "BITPERFECT_ROUTE_FALLBACK"
+            value.contains("main_thread_stall") -> "ANDROID_MAIN_THREAD_STALL"
+            value.contains("renderer_gone") -> "WEBVIEW_RENDERER_GONE"
             else -> if (auditSeverity(event, detail) == "ERROR") errorCode(detail) else ""
         }
     }
