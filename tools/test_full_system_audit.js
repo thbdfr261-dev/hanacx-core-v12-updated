@@ -618,8 +618,10 @@ assert.ok(playbackEngine.includes('main_thread_watchdog_started') &&
   'bounded native audit retention must preserve the two monitor-installation capability markers');
 assert.ok(mainActivity.includes('if (rendererGone) return') &&
   mainActivity.includes('if (!rendererGone) {') &&
-  mainActivity.includes('web.evaluateJavascript'),
-  'queued bridge commands must be dropped after WebView renderer termination');
+  mainActivity.includes('target.evaluateJavascript') &&
+  mainActivity.includes('private var web: WebView? = null') &&
+  mainActivity.includes('if (web === view) web = null'),
+  'queued bridge commands must be dropped and Activity references cleared after WebView renderer termination');
 
 assert.ok(mainActivity.includes('startMainThreadWatchdog') &&
   mainActivity.includes('scheduleAtFixedRate') && mainActivity.includes('6000L') &&
