@@ -49,7 +49,7 @@ import com.hanacx.player.audio.PlaybackEngine
 /** Hosts the AURA OS web app (assets/index.html) in a WebView, served over https so AudioWorklet works. */
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var web: WebView
+    private var web: WebView? = null
     private lateinit var cover: ImageView
     private lateinit var rootContainer: FrameLayout
     @Volatile private var rendererGone = false
@@ -97,10 +97,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyWebInsets() {
-        if (!::web.isInitialized || rendererGone) return
+        val currentWebView = web ?: return
+        if (rendererGone) return
         val script = "document.documentElement.style.setProperty('--hx-status-bar-inset-top', '${webStatusInsetPx}px');" +
             "document.documentElement.style.setProperty('--hx-nav-bar-inset-bottom', '${webNavigationInsetPx}px');"
-        web.evaluateJavascript(script, null)
+        currentWebView.evaluateJavascript(script, null)
     }
 
     private val chooser = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
@@ -116,7 +117,17 @@ class MainActivity : AppCompatActivity() {
             LibraryStore.rescanAsync(applicationContext) { notifyLibrary(it) }
         }
     }
-    private fun notifyLibrary(n: Int) { if (rendererGone) return; web.post { if (!rendererGone) web.evaluateJavascript("window.HanacNative&&HanacNative._onLibrary&&HanacNative._onLibrary($n)", null) } }
+    private fun notifyLibrary(n: Int) {
+        if (rendererGone) return
+        val currentWebView = web ?: return
+        currentWebView.post {
+            if (!rendererGone && web === currentWebView) {
+                try {
+                    currentWebView.evaluateJavascript("window.HanacNative&&HanacNative._onLibrary&&HanacNative._onLibrary($n)", null)
+                } catch (_: Exception) { /* renderer may have exited while this callback was queued */ }
+            }
+        }
+    }
 
     /** ACTION_OPEN_DOCUMENT instead of the default GET_CONTENT: only it can hand out grants that outlive the process. */
     private fun openDocumentIntent(p: WebChromeClient.FileChooserParams): Intent {
@@ -157,8 +168,9 @@ class MainActivity : AppCompatActivity() {
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
             .build()
 
-        web = WebView(this).apply { setBackgroundColor(Color.TRANSPARENT) }
-        ViewCompat.setOnApplyWindowInsetsListener(web) { _, insets ->
+        val webView = WebView(this).apply { setBackgroundColor(Color.TRANSPARENT) }
+        web = webView
+        ViewCompat.setOnApplyWindowInsetsListener(webView) { _, insets ->
             val density = resources.displayMetrics.density.coerceAtLeast(1f)
             webStatusInsetPx = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top / density
             webNavigationInsetPx = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom / density
@@ -171,14 +183,14 @@ class MainActivity : AppCompatActivity() {
         }
         val lp = { FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT) }
         rootContainer = FrameLayout(this).apply {
-            addView(web, lp())
+            addView(webView, lp())
             addView(cover, lp())
         }
         setContentView(rootContainer)
         startMainThreadWatchdog()
-        ViewCompat.requestApplyInsets(web)
+        ViewCompat.requestApplyInsets(webView)
 
-        web.addJavascriptInterface(HanacBridge(applicationContext, object : HanacBridge.Host {
+        webView.addJavascriptInterface(HanacBridge(applicationContext, object : HanacBridge.Host {
             override fun pickFolder() = runOnUiThread {
                 folderPicker.launch(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
                     Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION))
@@ -190,16 +202,17 @@ class MainActivity : AppCompatActivity() {
             override fun cmd(name: String) {
                 // A command may already be queued when onRenderProcessGone clears the bridge.
                 if (rendererGone) return
-                web.post {
-                    if (!rendererGone) {
-                        try { web.evaluateJavascript("window.HanacNative&&HanacNative._cmd('$name')", null) }
+                val target = web ?: return
+                target.post {
+                    if (!rendererGone && web === target) {
+                        try { target.evaluateJavascript("window.HanacNative&&HanacNative._cmd('$name')", null) }
                         catch (_: Exception) { /* renderer may have exited between the guard and dispatch */ }
                     }
                 }
             }
         }
 
-        web.settings.apply {
+        webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
             mediaPlaybackRequiresUserGesture = false
@@ -208,7 +221,7 @@ class MainActivity : AppCompatActivity() {
             mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW   // https page, http radio streams
         }
 
-        web.webViewClient = object : WebViewClient() {
+        webView.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
                 SafServer.serve(applicationContext, request) ?: loader.shouldInterceptRequest(request.url)
 
@@ -237,6 +250,7 @@ class MainActivity : AppCompatActivity() {
                 PlaybackEngine.web = null
                 (view.parent as? ViewGroup)?.removeView(view)
                 try { view.destroy() } catch (_: Exception) {}
+                if (web === view) web = null
                 if (::cover.isInitialized) cover.visibility = View.GONE
                 if (::rootContainer.isInitialized) {
                     val fallback = LinearLayout(this@MainActivity).apply {
@@ -285,7 +299,7 @@ class MainActivity : AppCompatActivity() {
         PlaybackEngine.recordAudit("webview_renderer_monitor_installed",
             "WebView onRenderProcessGone callback installed")
 
-        web.webChromeClient = object : WebChromeClient() {
+        webView.webChromeClient = object : WebChromeClient() {
             override fun onShowFileChooser(
                 webView: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams
             ): Boolean {
@@ -305,12 +319,14 @@ class MainActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (!rendererGone && web.canGoBack()) web.goBack() else { isEnabled = false; onBackPressedDispatcher.onBackPressed() }
+                val currentWebView = web
+                if (!rendererGone && currentWebView?.canGoBack() == true) currentWebView.goBack()
+                else { isEnabled = false; onBackPressedDispatcher.onBackPressed() }
             }
         })
 
-        if (savedInstanceState == null) web.loadUrl("https://appassets.androidplatform.net/assets/index.html")
-        else web.restoreState(savedInstanceState)
+        if (savedInstanceState == null) webView.loadUrl("https://appassets.androidplatform.net/assets/index.html")
+        else webView.restoreState(savedInstanceState)
     }
 
     override fun onResume() {
@@ -327,7 +343,10 @@ class MainActivity : AppCompatActivity() {
         super.onPause()
     }
 
-    override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); if (!rendererGone) web.saveState(outState) }
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (!rendererGone) web?.saveState(outState)
+    }
     override fun onDestroy() {
         watchdogForeground = false
         mainHandler.removeCallbacks(mainThreadHeartbeatRunnable)
@@ -335,7 +354,12 @@ class MainActivity : AppCompatActivity() {
         mainThreadWatchdog = null
         PlaybackEngine.web = null                                // the page is going away: nothing to command any more
         if (isFinishing && PlaybackEngine.mode == PlaybackEngine.Mode.WEB) PlaybackEngine.endSession()
-        if (!rendererGone) { (web.parent as? ViewGroup)?.removeView(web); web.destroy() }
+        val currentWebView = web
+        web = null
+        if (!rendererGone && currentWebView != null) {
+            (currentWebView.parent as? ViewGroup)?.removeView(currentWebView)
+            currentWebView.destroy()
+        }
         super.onDestroy()
     }
 }
