@@ -7,6 +7,11 @@ const source = fs.readFileSync(path.join(__dirname, '../app/src/main/assets/js/f
 function fixture(options) {
   options = options || {};
   const listeners = {};
+  let fakeNow = Number(options.now || 100000);
+  const ClockDate = class extends Date {
+    constructor(...args) { super(...(args.length ? args : [fakeNow])); }
+    static now() { return fakeNow; }
+  };
   const system = {
     available: true, sdkInt: 35, targetSdk: 34, versionName: '1.0.0', versionCode: 1,
     webViewAvailable: true, webViewPackage: 'com.google.android.webview', webViewVersionName: '149.0.7827.5', webViewVersionCode: 782705,
@@ -62,7 +67,9 @@ function fixture(options) {
   const window = {
     HanacNative: options.noBridge ? null : native,
     AURA_MEDIA_DB: { get: function () {}, put: function () {} },
-    AURA_RADIO: { S: {} }, HANACX_BRIDGE: { mode: options.backendMode || 'demo', dispatch: function () {} },
+    AURA_RADIO: { S: options.radioState || { watchdogEnabled: true, stallCount: 0, lastStallAt: 0,
+      lastRecoveryReason: '', attempt: 0, offlineWait: false, failed: false } },
+    HANACX_BRIDGE: { mode: options.backendMode || 'demo', dispatch: function () {} },
     isSecureContext: true, addEventListener: function (name, fn) { listeners[name] = fn; },
     setInterval: function (fn) { listeners.monitor = fn; return 1; },
     switchTab: function () {}, renderSettingsTab: function () {}, renderLibraryTab: function () {},
@@ -72,13 +79,13 @@ function fixture(options) {
     importNativeLibrary: function () {}
   };
   const app = {
-    currentTab: 'library', sourceType: 'file', isPlaying: true, isScanned: true,
+    currentTab: 'library', sourceType: options.sourceType || 'file', isPlaying: true, isScanned: true,
     songs: [{ title: 'sample' }], radio: { favorites: [] }, theme: 'oled',
     dsp: { eq10: [0,0,0,0,0,0,0,0,0,0] }
   };
   const hxAudio = {
     ctx: { state: 'running', sampleRate: 48000 },
-    audioEl: { paused: false, ended: false, currentTime: 12, readyState: 4, networkState: 1, error: null },
+    audioEl: { paused: false, ended: false, currentTime: Number(options.currentTime || 12), readyState: 4, networkState: 1, error: null },
     syncDsp: function () {}
   };
   const storage = { length: 1, writes: 0, setItem: function () { this.writes++; } };
@@ -87,20 +94,21 @@ function fixture(options) {
     navigator: { onLine: true, userAgent: 'test-agent', clipboard: null },
     location: { href: 'https://appassets.androidplatform.net/assets/index.html', protocol: 'https:' },
     performance: { getEntriesByType: function () { return [{ loadEventEnd: 120, startTime: 0 }]; } },
-    localStorage: storage, URL: URL, Date: Date, Number: Number, String: String,
+    localStorage: storage, URL: URL, Date: ClockDate, Number: Number, String: String,
     Array: Array, Object: Object, Math: Math, JSON: JSON, isFinite: isFinite
   };
   vm.createContext(context);
   vm.runInContext(source, context, { filename: 'full-system-audit.js' });
-  return { context: context, listeners: listeners, storage: storage, options: options, system: system };
+  return { context: context, listeners: listeners, storage: storage, options: options, system: system,
+    advance: function (ms) { fakeNow += ms; } };
 }
 
 const f = fixture();
 const report = f.context.window.hxRunFullSystemAudit();
 assert.equal(report.product, 'HANAC-X Deep Audio & Full System Diagnostics');
-assert.equal(report.schemaVersion, 4);
+assert.equal(report.schemaVersion, 5);
 assert.ok(report.checks.length >= 30, 'must inspect many individual checks');
-assert.equal(report.coverage.length, 12);
+assert.equal(report.coverage.length, 13);
 assert.equal(report.checks.find(x => x.id === 'ui.library_incremental_updates').status, 'PASS');
 assert.equal(report.checks.find(x => x.id === 'ui.radio_incremental_search').status, 'PASS');
 assert.equal(report.checks.find(x => x.id === 'ui.soundlab_scoped_modes').status, 'PASS');
@@ -120,6 +128,41 @@ assert.equal(report.checks.find(x => x.id === 'native.oboe_callback_integrity').
 assert.equal(report.checks.find(x => x.id === 'playback.web_media').status, 'PASS');
 assert.equal(report.checks.find(x => x.id === 'playback.native_route').status, 'NOT_TESTED',
   'inactive Native output must not be reported as a tested route');
+assert.equal(report.checks.find(x => x.id === 'hang.web_playback_stall_monitor').status, 'PASS',
+  'Web playback progress monitor should be enabled when a media element is observable');
+assert.equal(report.checks.find(x => x.id === 'hang.radio_stream_stall_monitor').status, 'PASS',
+  'Radio watchdog telemetry should be exposed in the runtime');
+assert.equal(report.checks.find(x => x.id === 'hang.android_main_thread_watchdog').status, 'NOT_TESTED',
+  'native Main Looper watchdog must not claim installation without native evidence');
+assert.equal(report.checks.find(x => x.id === 'hang.webview_renderer_monitor').status, 'NOT_TESTED',
+  'WebView renderer monitor must not claim installation without native evidence');
+
+const webStall = fixture();
+webStall.context.window.hxRunFullSystemAudit();
+for (let i = 0; i < 5; i++) {
+  webStall.advance(2500);
+  webStall.listeners.monitor();
+}
+const webStallReport = webStall.context.window.hxRunFullSystemAudit();
+assert.ok(webStallReport.passiveMonitor.recentEvents.some(x => x.code === 'WEB_PLAYBACK_STALLED'),
+  'stationary currentTime during active ready playback must be reported as a Web playback stall');
+
+const radioStall = fixture({ sourceType: 'stream', radioState: {
+  watchdogEnabled: true, stallCount: 2, lastStallAt: 99900, lastRecoveryReason: 'stall',
+  attempt: 1, offlineWait: false, failed: false
+} });
+const radioStallReport = radioStall.context.window.hxRunFullSystemAudit();
+assert.ok(radioStallReport.passiveMonitor.recentEvents.some(x => x.code === 'RADIO_STREAM_STALL'),
+  'Radio recovery stall evidence must be copied into passive audit events');
+
+const nativeWatchdogs = fixture({ nativeEvents: [
+  { event: 'main_thread_watchdog_started', severity: 'INFO' },
+  { event: 'webview_renderer_monitor_installed', severity: 'INFO' }
+] });
+const nativeWatchdogReport = nativeWatchdogs.context.window.hxRunFullSystemAudit();
+assert.equal(nativeWatchdogReport.checks.find(x => x.id === 'hang.android_main_thread_watchdog').status, 'PASS');
+assert.equal(nativeWatchdogReport.checks.find(x => x.id === 'hang.webview_renderer_monitor').status, 'PASS');
+
 const requestedBitPerfectFallback = fixture({ nativeMode: 'NATIVE', bitPerfectRequested: true, bitPerfect: false })
   .context.window.hxRunFullSystemAudit();
 assert.equal(requestedBitPerfectFallback.checks.find(x => x.id === 'playback.native_route').status, 'WARNING',
@@ -445,6 +488,23 @@ assert.ok(bridgeKt.includes('getHistoricalProcessExitReasons') &&
   'Android snapshot must inspect historical Native Crash/ANR exit metadata and trace availability');
 assert.ok(mainActivity.includes('AudioCrashDiagnostics.install') &&
   mainActivity.includes('webview_main_frame_error'), 'MainActivity must install crash recorder and observe main-frame WebView failures');
+assert.ok(mainActivity.includes('startMainThreadWatchdog') &&
+  mainActivity.includes('scheduleAtFixedRate') && mainActivity.includes('6000L') &&
+  mainActivity.includes('webview_main_thread_stall') &&
+  mainActivity.includes('onRenderProcessGone') &&
+  mainActivity.includes('webview_renderer_gone'),
+  'Android must monitor foreground Main Looper stalls and WebView renderer exits without touching playback');
+assert.ok(radioRecovery.includes('watchdogEnabled: true') &&
+  radioRecovery.includes('stallCount: 0') && radioRecovery.includes('lastStallAt') &&
+  radioRecovery.includes('lastWatchdogAt') && radioRecovery.includes('monitorSnapshot'),
+  'Radio recovery watchdog must expose bounded read-only stall and reconnect telemetry');
+assert.ok(source.includes('WEB_PLAYBACK_STALLED') &&
+  source.includes('WEB_MEDIA_BUFFERING_TIMEOUT') &&
+  source.includes('RADIO_STREAM_STALL') &&
+  source.includes('hang.android_main_thread_watchdog') &&
+  source.includes('hang.webview_renderer_monitor') &&
+  source.includes('hangMonitors:'),
+  'Full System Audit must report all four hang-monitor layers and their evidence');
 assert.ok(source.includes('passiveMonitorTick') && source.includes('window.setInterval(passiveMonitorTick, 2500)') &&
   source.includes('native.oboe_callback_integrity') && source.includes('OBOE_HARDWARE_XRUN') &&
   source.includes('native.oboe_hardware_xruns'), 'full audit must continuously monitor passive Native callback evidence');
