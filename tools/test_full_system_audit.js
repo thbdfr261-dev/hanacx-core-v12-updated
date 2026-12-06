@@ -147,6 +147,25 @@ const webStallReport = webStall.context.window.hxRunFullSystemAudit();
 assert.ok(webStallReport.passiveMonitor.recentEvents.some(x => x.code === 'WEB_PLAYBACK_STALLED'),
   'stationary currentTime during active ready playback must be reported as a Web playback stall');
 
+// Background timer throttling must not be counted as playback or Native callback stall time.
+const backgrounded = fixture();
+backgrounded.context.window.hxRunFullSystemAudit();
+backgrounded.context.document.hidden = true;
+backgrounded.listeners['document:visibilitychange']();
+backgrounded.advance(30000);
+backgrounded.listeners.monitor();
+backgrounded.context.document.hidden = false;
+backgrounded.listeners['document:visibilitychange']();
+for (let i = 0; i < 3; i++) {
+  backgrounded.advance(2500);
+  backgrounded.listeners.monitor();
+}
+const foregroundReport = backgrounded.context.window.hxRunFullSystemAudit();
+assert.ok(!foregroundReport.passiveMonitor.recentEvents.some(x => x.code === 'WEB_PLAYBACK_STALLED'),
+  'background timer throttling must reset the Web playback stall baseline on foreground return');
+assert.ok(!foregroundReport.passiveMonitor.recentEvents.some(x => x.code === 'OBOE_CALLBACK_STALLED'),
+  'background timer throttling must reset Native callback comparison baselines');
+
 const radioStall = fixture({ sourceType: 'stream', radioState: {
   watchdogEnabled: true, stallCount: 2, lastStallAt: 99900, lastRecoveryReason: 'stall',
   attempt: 1, offlineWait: false, failed: false
