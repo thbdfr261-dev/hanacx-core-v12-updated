@@ -177,8 +177,9 @@
       // Web playback watchdog: require sustained transport intent, a ready media pipeline,
       // and no seek/end transition before calling a stationary currentTime a stall.
       var webExpected = !!(app && (app.sourceType === 'file' || app.sourceType === 'stream'));
-      var webPlaying = !!(app && app.isPlaying && webExpected && media && !media.paused && !media.ended && !media.seeking);
       var mediaSrc = media ? String(media.currentSrc || media.src || '') : '';
+      var webPlaying = !!(app && app.isPlaying && webExpected && media && mediaSrc &&
+        !media.paused && !media.ended && !media.seeking);
       if (mediaSrc !== mediaProgress.src) {
         mediaProgress = { src: mediaSrc, currentTime: media ? Number(media.currentTime || 0) : null,
           lastAdvanceAt: now, lastBufferAt: 0 };
@@ -193,7 +194,9 @@
           mediaProgress.currentTime = currentTime;
           mediaProgress.lastAdvanceAt = now;
         }
-        var buffered = Number(media.readyState || 0) < 3;
+        // HAVE_CURRENT_DATA (2) can be normal for live streams; only classify as
+        // buffering when even the current frame/data is unavailable.
+        var buffered = Number(media.readyState || 0) < 2;
         if (buffered) {
           if (!mediaProgress.lastBufferAt) mediaProgress.lastBufferAt = now;
           monitorOnce('web-media-buffering', now - mediaProgress.lastBufferAt >= 12000,
