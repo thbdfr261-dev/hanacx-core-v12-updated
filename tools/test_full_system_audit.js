@@ -622,7 +622,7 @@ assert.ok(playbackEngine.includes('main_thread_watchdog_started') &&
   playbackEngine.includes('auditEvents.firstOrNull') && playbackEngine.includes('auditEvents.remove(removable)'),
   'bounded native audit retention must preserve the two monitor-installation capability markers');
 assert.ok(mainActivity.includes('if (rendererGone) return') &&
-  mainActivity.includes('if (!rendererGone) {') &&
+  mainActivity.includes('if (!rendererGone && web === target)') &&
   mainActivity.includes('target.evaluateJavascript') &&
   mainActivity.includes('private var web: WebView? = null') &&
   mainActivity.includes('if (web === view) web = null'),
