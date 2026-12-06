@@ -511,8 +511,12 @@ assert.ok(mainActivity.includes('startMainThreadWatchdog') &&
   mainActivity.includes('scheduleAtFixedRate') && mainActivity.includes('6000L') &&
   mainActivity.includes('webview_main_thread_stall') &&
   mainActivity.includes('onRenderProcessGone') &&
-  mainActivity.includes('webview_renderer_gone'),
-  'Android must monitor foreground Main Looper stalls and WebView renderer exits without touching playback');
+  mainActivity.includes('webview_renderer_gone') &&
+  mainActivity.includes('rendererGone = true') &&
+  mainActivity.includes('view.destroy()') &&
+  mainActivity.includes('PlaybackEngine.web = null') &&
+  mainActivity.includes('rootContainer.addView(fallback'),
+  'Android must monitor Main Looper stalls and dispose a dead WebView renderer into a native recovery screen without changing playback');
 assert.ok(radioRecovery.includes('watchdogEnabled: true') &&
   radioRecovery.includes('stallCount: 0') && radioRecovery.includes('lastStallAt') &&
   radioRecovery.includes('lastWatchdogAt') && radioRecovery.includes('monitorSnapshot'),
