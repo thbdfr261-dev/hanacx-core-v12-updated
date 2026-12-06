@@ -89,7 +89,8 @@ function fixture(options) {
       src: options.mediaSrc === undefined ? 'file:///sample.mp3' : options.mediaSrc,
       currentSrc: options.mediaSrc === undefined ? 'file:///sample.mp3' : options.mediaSrc,
       readyState: options.readyState === undefined ? 4 : options.readyState,
-      networkState: 1, seeking: options.seeking === true, duration: 240, error: null },
+      networkState: options.networkState === undefined ? 1 : options.networkState,
+      seeking: options.seeking === true, duration: 240, error: options.mediaError || null },
     syncDsp: function () {}
   };
   const storage = { length: 1, writes: 0, setItem: function () { this.writes++; } };
@@ -356,10 +357,12 @@ assert.equal(nativeErrorAudit.checks.find(x => x.id === 'native.error_inspector'
 
 // Radio/passive diagnostics remain visible in the global summary but must not
 // cause a false failure in the Native-only error inspector.
-const radioOnlyErrorAudit = fixture({ sourceType: 'stream', radioState: {
-  watchdogEnabled: true, stallCount: 0, lastStallAt: 0, lastRecoveryReason: 'error',
-  attempt: 2, offlineWait: false, failed: true
-} }).context.window.hxRunFullSystemAudit();
+const radioOnlyFixture = fixture({ sourceType: 'stream', mediaError: { code: 2 },
+  radioState: {
+    watchdogEnabled: true, stallCount: 0, lastStallAt: 0, lastRecoveryReason: 'error',
+    attempt: 2, offlineWait: false, failed: true
+  } });
+const radioOnlyErrorAudit = radioOnlyFixture.context.window.hxRunFullSystemAudit();
 const radioOnlyNativeCheck = radioOnlyErrorAudit.checks.find(x => x.id === 'native.error_inspector');
 assert.equal(radioOnlyNativeCheck.status, 'PASS',
   'Radio recovery errors must not be misclassified as Native trace errors');
@@ -370,6 +373,25 @@ assert.equal(radioOnlyErrorAudit.diagnosticSummary.errors, 1,
 assert.ok(radioOnlyErrorAudit.diagnostics.some(x =>
   x.category === 'RADIO' && x.code === 'RADIO_RECOVERY_EXHAUSTED' && x.severity === 'ERROR'),
   'Radio recovery error must remain visible in global diagnostics');
+const radioMonitorCheck = radioOnlyErrorAudit.checks.find(x => x.id === 'hang.radio_stream_stall_monitor');
+assert.equal(radioMonitorCheck.status, 'WARNING',
+  'exhausted Radio recovery must be visible in the Radio monitor check');
+assert.equal(radioMonitorCheck.evidence.recoveryExhaustedEvents, 1);
+assert.equal(radioMonitorCheck.evidence.recentRecoveryFailures[0].evidence.mediaErrorCode, 2,
+  'Radio recovery event must preserve the numeric HTMLMediaElement error code');
+const recoveredRadio = fixture({ sourceType: 'stream', radioState: {
+  watchdogEnabled: true, stallCount: 0, lastStallAt: 0, lastRecoveryReason: 'error',
+  attempt: 2, offlineWait: false, failed: true
+} });
+recoveredRadio.context.window.hxRunFullSystemAudit(); // retain the exhausted-recovery event
+recoveredRadio.context.window.AURA_RADIO.S.failed = false;
+recoveredRadio.context.window.AURA_RADIO.S.attempt = 0;
+const recoveredRadioReport = recoveredRadio.context.window.hxRunFullSystemAudit();
+const recoveredRadioCheck = recoveredRadioReport.checks.find(x => x.id === 'hang.radio_stream_stall_monitor');
+assert.equal(recoveredRadioCheck.status, 'WARNING',
+  'a prior exhausted recovery event must remain visible after the current failed flag resets');
+assert.equal(recoveredRadioCheck.evidence.failed, false);
+assert.equal(recoveredRadioCheck.evidence.recoveryExhaustedEvents, 1);
 const noNativeTrace = fixture({ noBridge: true }).context.window.hxRunFullSystemAudit();
 assert.equal(noNativeTrace.checks.find(x => x.id === 'native.error_inspector').status, 'NOT_TESTED',
   'missing native trace must not be reported as a clean diagnostic pass');
