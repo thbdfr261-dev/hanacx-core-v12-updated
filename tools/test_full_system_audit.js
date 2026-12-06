@@ -583,11 +583,16 @@ assert.ok(playbackEngine.includes('private fun sampleNativeDiagnostics(info: Int
   playbackEngine.includes('sampleNativeDiagnostics(info)') &&
   playbackEngine.includes('recordAudit("oboe_hardware_xrun"'),
   'Kotlin must independently sample Native Oboe counters from its existing playback poll');
-assert.ok(playbackEngine.includes('recordAudit("pcm_ring_underrun"') &&
-  playbackEngine.includes('recordAudit("oboe_callback_budget_overrun"') &&
-  playbackEngine.includes('recordAudit("oboe_callback_exception"') &&
+assert.ok(playbackEngine.includes('fun reportDelta(index: Int, previous: Int, event: String, label: String): Int') &&
+  playbackEngine.includes('recordAudit(event, label + " increased by "') &&
+  playbackEngine.includes('reportDelta(4, diagLastRingUnderruns') &&
+  playbackEngine.includes('"pcm_ring_underrun", "PCM ring underruns"') &&
+  playbackEngine.includes('reportDelta(11, diagLastCallbackOverruns') &&
+  playbackEngine.includes('"oboe_callback_budget_overrun", "Oboe callback budget overruns"') &&
+  playbackEngine.includes('reportDelta(14, diagLastCallbackExceptions') &&
+  playbackEngine.includes('"oboe_callback_exception", "Oboe callback exceptions"') &&
   playbackEngine.includes('recordAudit("oboe_callback_stalled"'),
-  'Kotlin poll must retain distinct PCM ring, callback, and callback-stall diagnoses');
+  'Kotlin poll must retain distinct PCM ring, callback, and callback-stall diagnoses through the shared delta reporter');
 assert.ok(playbackEngine.includes('OBOE_HARDWARE_XRUN') &&
   playbackEngine.includes('OBOE_CALLBACK_EXCEPTION') &&
   playbackEngine.includes('OBOE_ERROR_AFTER_CLOSE'),
