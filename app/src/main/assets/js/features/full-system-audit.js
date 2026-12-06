@@ -909,7 +909,7 @@
       live.textContent = monitor.enabled
         ? 'AUTO MONITOR ACTIVE · samples=' + Number(monitor.ticks || 0) +
           ' · retained events=' + Number(monitor.retainedEvents || 0) +
-          ' · samples every 2.5 s while WebView timers are active'
+          ' · Web playback / Radio / Android Main Looper / WebView renderer monitors · foreground/background timer limits apply'
         : 'AUTO MONITOR TIMER UNAVAILABLE · manual Snapshot only';
     }
     if (summary) {
