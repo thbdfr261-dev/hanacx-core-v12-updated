@@ -564,8 +564,12 @@ assert.ok(mainActivity.includes('startMainThreadWatchdog') &&
   mainActivity.includes('rendererGone = true') &&
   mainActivity.includes('view.destroy()') &&
   mainActivity.includes('PlaybackEngine.web = null') &&
-  mainActivity.includes('rootContainer.addView(fallback'),
-  'Android must monitor Main Looper stalls and dispose a dead WebView renderer into a native recovery screen without changing playback');
+  mainActivity.includes('rootContainer.addView(fallback') &&
+  mainActivity.includes('PlaybackEngine.auditReportJson()') &&
+  mainActivity.includes('คัดลอกหลักฐาน JSON') &&
+  playbackEngine.includes('value.contains("main_thread_stall")') &&
+  playbackEngine.includes('value.contains("renderer_gone")'),
+  'Android must dispose a dead WebView renderer, preserve the native playback engine, expose JSON evidence export, and classify hang events as errors');
 assert.ok(radioRecovery.includes('watchdogEnabled: true') &&
   radioRecovery.includes('stallCount: 0') && radioRecovery.includes('lastStallAt') &&
   radioRecovery.includes('lastWatchdogAt') && radioRecovery.includes('monitorSnapshot'),
