@@ -112,8 +112,12 @@ struct Engine {
     }
 };
 
-Engine* g = nullptr;
+std::shared_ptr<Engine> g;
 std::mutex gm;
+std::shared_ptr<Engine> engineSnapshot() {
+    std::lock_guard<std::mutex> lk(gm);
+    return g;
+}
 hanacx::dsp::DspParams gDspParams;   // last parameters from Kotlin; re-applied to every new engine (one engine per track/open) - guarded by gm
 bool gHaveDsp = false;
 int gDither = 0;
@@ -166,7 +170,7 @@ size_t writeMixed(Engine* e, const float* src, size_t frames) {
         // The ring may take less than offered; the fade only advances by what it took, the rest is re-mixed on the next call.
         const size_t take = std::min<size_t>({frames, e->xf.remaining(), (size_t)Engine::kMixChunk});
         e->xf.peekMix(src, take, e->xmix.data());
-        const size_t n = pushFrames(e, e->xmix.data(), take);
+        const size_t n = pushFrames(e.get(), e->xmix.data(), take);
         e->xf.consume(n);
         return n;
     }
@@ -184,11 +188,11 @@ bool drainIn(Engine* e) {
 // PRODUCER THREAD ONLY: frames at the CURRENT FILE's rate. Same contract as ring.write: returns input frames consumed (0 = busy, retry).
 size_t writeIn(Engine* e, const float* src, size_t frames) {
     if (!e->inConv) return writeMixed(e, src, frames);
-    if (!drainIn(e)) return 0;
+    if (!drainIn(e.get())) return 0;
     e->inTailLeft = -1;                                           // new material after an end of stream: the flushed tail is no longer the end
     const size_t take = std::min<size_t>(frames, (size_t)Engine::kInChunk);
     e->inN = (size_t)e->inRs.process(src, (int)take, e->inPend.data()); e->inOff = 0;
-    drainIn(e);                                                   // leftovers (ring nearly full) go out on the next call
+    drainIn(e.get());                                                   // leftovers (ring nearly full) go out on the next call
     return take;
 }
 
@@ -197,16 +201,16 @@ size_t writeIn(Engine* e, const float* src, size_t frames) {
 // (call repeatedly, sleeping in between, while it returns false). Idempotent; nFlush / nSetInputRate / new writes re-arm it.
 bool finishIn(Engine* e) {
     if (!e->inConv) return true;
-    if (!drainIn(e)) return false;
+    if (!drainIn(e.get())) return false;
     if (e->inTailLeft == 0) return true;
     if (e->inTailLeft < 0) e->inTailLeft = e->inRs.latencyFrames() + 2;
     while (e->inTailLeft > 0) {
         const int n = std::min(e->inTailLeft, Engine::kInChunk);
         e->inN = (size_t)e->inRs.process(e->inZeros.data(), n, e->inPend.data()); e->inOff = 0;
         e->inTailLeft -= n;
-        if (!drainIn(e)) return false;                            // ring full: the remaining zeros are fed on the next call
+        if (!drainIn(e.get())) return false;                            // ring full: the remaining zeros are fed on the next call
     }
-    return drainIn(e);
+    return drainIn(e.get());
 }
 
 }  // namespace
@@ -219,15 +223,15 @@ extern "C" {
 JNIEXPORT jboolean JNICALL Java_com_hanacx_player_audio_NativeEngine_nOpen(
         JNIEnv*, jobject, jint rate, jint srcChannels, jint deviceId, jint intBits, jboolean exclusive, jboolean bitPerfect) {
     std::lock_guard<std::mutex> lk(gm);
-    if (g) { g->sink.stop(); delete g; g = nullptr; }
+    if (g) { auto old = std::move(g); old->sink.stop(); }
     if (rate <= 0 || !hanacx::dsp::downmixSupported(srcChannels)) return JNI_FALSE;
     const int channels = hanacx::dsp::downmixOutChannels(srcChannels);
     bool bp = bitPerfect == JNI_TRUE && srcChannels <= 2;          // a downmix changes samples: never "bit-perfect"
-    auto* e = new Engine();
+    auto e = std::make_shared<Engine>();
     e->reqRate = rate; e->channels = channels; e->srcCh = srcChannels;
     e->dmx.assign((size_t)Engine::kDmxChunk * channels, 0.0f);
     e->xmix.assign((size_t)Engine::kMixChunk * (size_t)srcChannels, 0.0f); e->xf.reset(srcChannels);
-    e->sink.setLostHandler([e] { e->lost.store(true, std::memory_order_release); });
+    e->sink.setLostHandler([weak = std::weak_ptr<Engine>(e)] { if (auto locked = weak.lock()) locked->lost.store(true, std::memory_order_release); });
 
     // 1) open. Bit-perfect: ask for the file's rate. Otherwise: rate 0 = the device's native mixer rate (no framework resampling).
     bool ok = openStream(*e, bp ? rate : 0, channels, deviceId, intBits, exclusive, bp, /*allowResample=*/false);
@@ -256,7 +260,7 @@ JNIEXPORT jboolean JNICALL Java_com_hanacx_player_audio_NativeEngine_nOpen(
             oboeConverts = ok;
         }
     }
-    if (!ok) { delete e; return JNI_FALSE; }
+    if (!ok) { e->sink.stop(); return JNI_FALSE; }
     if (!useRs) e->ring.allocate((size_t)(oboeConverts ? rate : std::max(devRate, 8000)), channels);
     const int dspRate = oboeConverts ? rate : devRate;
     e->devRate = devRate; e->oboeConverts = oboeConverts;
@@ -272,7 +276,7 @@ JNIEXPORT jboolean JNICALL Java_com_hanacx_player_audio_NativeEngine_nOpen(
     e->dsp.setVolume(gVolume, /*immediate=*/true);
     if (gHaveDsp) { e->dsp.publish(gDspParams); e->sink.setLimiter(gDspParams.limiterOn, gDspParams.limiterCeilingDb); }
     e->intBits.store(intBits);
-    if (!e->sink.start()) { e->sink.stop(); delete e; return JNI_FALSE; }
+    if (!e->sink.start()) { e->sink.stop(); return JNI_FALSE; }
     e->isOpen = true;
     g = e;
     LOGI("open file=%d Hz/%dch actual=%d excl=%d resampled=%d bitPerfect=%d limiter=%d dsp=%d", rate, srcChannels, e->sink.actualRate(),
@@ -282,7 +286,7 @@ JNIEXPORT jboolean JNICALL Java_com_hanacx_player_audio_NativeEngine_nOpen(
 
 JNIEXPORT void JNICALL Java_com_hanacx_player_audio_NativeEngine_nClose(JNIEnv*, jobject) {
     std::lock_guard<std::mutex> lk(gm);
-    if (g) { g->sink.stop(); delete g; g = nullptr; }
+    if (g) { auto old = std::move(g); old->sink.stop(); }
 }
 
 JNIEXPORT void JNICALL Java_com_hanacx_player_audio_NativeEngine_nSetPaused(JNIEnv*, jobject, jboolean p) {
@@ -294,14 +298,14 @@ JNIEXPORT void JNICALL Java_com_hanacx_player_audio_NativeEngine_nSetPaused(JNIE
 // Writes up to `frames` SOURCE frames (srcChannels interleaved) starting at `offsetFrames` of arr; >2 channels are downmixed here.
 // Returns source frames accepted (0 = ring full or flush pending: caller sleeps and retries).
 JNIEXPORT jint JNICALL Java_com_hanacx_player_audio_NativeEngine_nWrite(JNIEnv* env, jobject, jfloatArray arr, jint offsetFrames, jint frames) {
-    Engine* e = g;                                                 // Kotlin guarantees no nClose while its decoder thread runs
+    auto e = engineSnapshot();                                                 // A shared snapshot pins the engine for the full JNI call; close cannot free it mid-write.
     if (!e || frames <= 0 || offsetFrames < 0) return 0;
     if (e->xf.armed() && e->xf.plainLeft() > 0) return 0;         // the outgoing track's plain part must reach the ring first (nXfadeFlushPlain)
-    if (e->pendingSpeed.load(std::memory_order_relaxed) > 0.0f) applySpeed(e);
+    if (e->pendingSpeed.load(std::memory_order_relaxed) > 0.0f) applySpeed(e.get());
     jfloat* p = (jfloat*)env->GetPrimitiveArrayCritical(arr, nullptr);
     if (!p) return 0;
     const float* src = p + (size_t)offsetFrames * (size_t)e->srcCh;
-    const size_t n = writeIn(e, src, (size_t)frames);
+    const size_t n = writeIn(e.get(), src, (size_t)frames);
     env->ReleasePrimitiveArrayCritical(arr, p, JNI_ABORT);
     return (jint)n;
 }
@@ -309,10 +313,10 @@ JNIEXPORT jint JNICALL Java_com_hanacx_player_audio_NativeEngine_nWrite(JNIEnv* 
 // End of the LAST track (producer thread; call until it returns true): flushes the SRC filter tail and tells the callback that the silence
 // which follows is intended (no underrun counted). Not needed between gapless tracks. A seek (nFlush) re-arms the stream.
 JNIEXPORT jboolean JNICALL Java_com_hanacx_player_audio_NativeEngine_nEndOfStream(JNIEnv*, jobject) {
-    Engine* e = g;
+    auto e = engineSnapshot();
     if (!e) return JNI_TRUE;
     e->eos.store(true, std::memory_order_relaxed);
-    if (!finishIn(e)) return JNI_FALSE;                            // converted frames still waiting for ring space + the input SRC's tail come first
+    if (!finishIn(e.get())) return JNI_FALSE;                            // converted frames still waiting for ring space + the input SRC's tail come first
     return (e->useRs ? e->rsw.finish() : true) ? JNI_TRUE : JNI_FALSE;
 }
 
@@ -323,9 +327,9 @@ JNIEXPORT jboolean JNICALL Java_com_hanacx_player_audio_NativeEngine_nEndOfStrea
 
 // Holds back up to `frames` source frames of the outgoing track (instead of nWrite). Returns frames accepted (< frames = memory bound reached).
 JNIEXPORT jint JNICALL Java_com_hanacx_player_audio_NativeEngine_nXfadeCapture(JNIEnv* env, jobject, jfloatArray arr, jint offsetFrames, jint frames) {
-    Engine* e = g;
+    auto e = engineSnapshot();
     if (!e || frames <= 0 || offsetFrames < 0) return 0;
-    if (e->inConv && !drainIn(e)) return -1;                       // frames converted before the capture began must reach the ring first: -1 = busy, retry
+    if (e->inConv && !drainIn(e.get())) return -1;                       // frames converted before the capture began must reach the ring first: -1 = busy, retry
     jfloat* p = (jfloat*)env->GetPrimitiveArrayCritical(arr, nullptr);
     if (!p) return 0;
     const float* src = p + (size_t)offsetFrames * (size_t)e->srcCh;
@@ -343,9 +347,9 @@ JNIEXPORT jint JNICALL Java_com_hanacx_player_audio_NativeEngine_nXfadeCapture(J
 // Sets the sample rate of the file the producer writes from now on. Stream stays at the first file's rate; other rates are converted (not in bit-perfect).
 // False = still draining the previous file's converted frames (retry) or not possible (bit-perfect / unsupported rate).
 JNIEXPORT jboolean JNICALL Java_com_hanacx_player_audio_NativeEngine_nSetInputRate(JNIEnv*, jobject, jint rate) {
-    Engine* e = g;
+    auto e = engineSnapshot();
     if (!e) return JNI_TRUE;
-    if (e->inConv && !drainIn(e)) return JNI_FALSE;
+    if (e->inConv && !drainIn(e.get())) return JNI_FALSE;
     e->inOff = e->inN = 0; e->inTailLeft = -1;
     if (rate <= 0 || rate == e->reqRate) { e->inConv = false; e->inRate = rate; return JNI_TRUE; }
     if (e->bitPerfect) return JNI_FALSE;
@@ -359,7 +363,7 @@ JNIEXPORT jboolean JNICALL Java_com_hanacx_player_audio_NativeEngine_nSetInputRa
 // The outgoing track has ended: the last min(fadeFrames, captured) frames become the fade-out. curve 0 = equal power, 1 = linear.
 // Returns the fade length in source frames (0 = nothing to fade, everything is plain). Then call nXfadeFlushPlain until it returns true.
 JNIEXPORT jint JNICALL Java_com_hanacx_player_audio_NativeEngine_nXfadeFinish(JNIEnv*, jobject, jint fadeFrames, jint curve) {
-    Engine* e = g;
+    auto e = engineSnapshot();
     if (!e) return 0;
     float a = 0.0f, b = 0.0f; bool rg = false;
     {   // per-track loudness: only when the next file's ReplayGain is known and the DSP path (which owns ReplayGain) is active
@@ -399,11 +403,11 @@ JNIEXPORT void JNICALL Java_com_hanacx_player_audio_NativeEngine_nXfadeRgEnd(JNI
 
 // Pushes the part of the captured tail that comes BEFORE the fade into the ring. Call repeatedly (sleep when false) until it returns true.
 JNIEXPORT jboolean JNICALL Java_com_hanacx_player_audio_NativeEngine_nXfadeFlushPlain(JNIEnv*, jobject) {
-    Engine* e = g;
+    auto e = engineSnapshot();
     if (!e) return JNI_TRUE;
-    if (e->pendingSpeed.load(std::memory_order_relaxed) > 0.0f) applySpeed(e);
+    if (e->pendingSpeed.load(std::memory_order_relaxed) > 0.0f) applySpeed(e.get());
     while (e->xf.plainLeft() > 0) {
-        const size_t n = pushFrames(e, e->xf.plainPtr(), e->xf.plainLeft());
+        const size_t n = pushFrames(e.get(), e->xf.plainPtr(), e->xf.plainLeft());
         if (!n) return JNI_FALSE;                                   // ring full / flush pending: retry
         e->xf.plainConsume(n);
     }
@@ -412,19 +416,19 @@ JNIEXPORT jboolean JNICALL Java_com_hanacx_player_audio_NativeEngine_nXfadeFlush
 
 // Fade frames of the current crossfade that nWrite has not mixed yet (0 = no fade running).
 JNIEXPORT jint JNICALL Java_com_hanacx_player_audio_NativeEngine_nXfadeRemaining(JNIEnv*, jobject) {
-    Engine* e = g;
+    auto e = engineSnapshot();
     return e ? (jint)std::min<size_t>(e->xf.remaining(), (size_t)0x7fffffff) : 0;
 }
 
 // The incoming track ended before the fade was over: plays the rest of the fade-out against silence. Call until it returns true.
 JNIEXPORT jboolean JNICALL Java_com_hanacx_player_audio_NativeEngine_nXfadeComplete(JNIEnv*, jobject) {
-    Engine* e = g;
+    auto e = engineSnapshot();
     if (!e) return JNI_TRUE;
     if (e->xf.armed() && e->xf.plainLeft() > 0) return JNI_FALSE;
     while (e->xf.remaining() > 0) {
         const size_t take = std::min<size_t>(e->xf.remaining(), (size_t)Engine::kMixChunk);
         e->xf.peekMix(nullptr, take, e->xmix.data());
-        const size_t n = pushFrames(e, e->xmix.data(), take);
+        const size_t n = pushFrames(e.get(), e->xmix.data(), take);
         if (!n) return JNI_FALSE;
         e->xf.consume(n);
     }
@@ -433,7 +437,7 @@ JNIEXPORT jboolean JNICALL Java_com_hanacx_player_audio_NativeEngine_nXfadeCompl
 
 // Drops the captured tail / running fade without touching the ring (nFlush does this too).
 JNIEXPORT void JNICALL Java_com_hanacx_player_audio_NativeEngine_nXfadeCancel(JNIEnv*, jobject) {
-    Engine* e = g;
+    auto e = engineSnapshot();
     if (e) e->xf.clear();
 }
 
