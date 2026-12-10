@@ -50,8 +50,11 @@
         capabilities: { stemSeparation: false, wasmBinary: false, jsWorkerFallback: true },
         stats: { ticks: 0, lastMs: 0, finite: true },
         _worker: null,
-        _hasNative() { return !!(window.flutter_inappwebview && window.flutter_inappwebview.callHandler) ||
-                              !!(window.AndroidHanacxBridge && window.AndroidHanacxBridge.postMessage); },
+        _hasNative() {
+          return !!(window.HanacNative && window.HanacNative.available && typeof window.HanacNative.playByName === 'function') ||
+                 !!(window.flutter_inappwebview && window.flutter_inappwebview.callHandler) ||
+                 !!(window.AndroidHanacxBridge && window.AndroidHanacxBridge.postMessage);
+        },
         _startWorker() {
           if (this._worker) return true;
           try {
@@ -101,15 +104,26 @@
         applyDspState() { return true; },
         applyStemMixer() { return true; },
         requestNativeCapture() {
+          // HanacNative controls file playback through Oboe; it is not an app-audio capture API.
+          if (window.HanacNative && window.HanacNative.available && !window.AURA_CAPTURE) {
+            this.lastError = 'Native Oboe Playback is available, but Android App Audio Capture (MediaProjection/AudioRecord) is not implemented in this APK.';
+            return false;
+          }
           try {
+            if (window.AURA_CAPTURE && typeof window.AURA_CAPTURE.startCapture === 'function') {
+              this.lastError = 'Capture API detected; use the dedicated capture adapter to obtain permission and start a session.';
+              return false;
+            }
             if (window.flutter_inappwebview && window.flutter_inappwebview.callHandler) { window.flutter_inappwebview.callHandler('hanacxBridge', { cmd: 'REQUEST_CAPTURE' }); return true; }
             if (window.AndroidHanacxBridge && window.AndroidHanacxBridge.postMessage) { window.AndroidHanacxBridge.postMessage(JSON.stringify({ cmd: 'REQUEST_CAPTURE' })); return true; }
           } catch (_) {}
+          this.lastError = 'No Android App Audio Capture host is registered.';
           return false;
         },
         stopNativeAudio() {
           try {
-            if (window.flutter_inappwebview && window.flutter_inappwebview.callHandler) window.flutter_inappwebview.callHandler('hanacxBridge', { cmd: 'STOP_CAPTURE' });
+            if (window.AURA_CAPTURE && typeof window.AURA_CAPTURE.stopCapture === 'function') window.AURA_CAPTURE.stopCapture();
+            else if (window.flutter_inappwebview && window.flutter_inappwebview.callHandler) window.flutter_inappwebview.callHandler('hanacxBridge', { cmd: 'STOP_CAPTURE' });
             else if (window.AndroidHanacxBridge && window.AndroidHanacxBridge.postMessage) window.AndroidHanacxBridge.postMessage(JSON.stringify({ cmd: 'STOP_CAPTURE' }));
           } catch (_) {}
         },
