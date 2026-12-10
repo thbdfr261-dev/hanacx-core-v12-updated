@@ -2,6 +2,11 @@ package com.hanacx.player
 
 import android.content.ContentResolver
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
+import android.util.Base64
+import java.io.ByteArrayOutputStream
 import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -84,7 +89,20 @@ object PickedFiles {
 }
 
 object LibraryStore {
-    data class Item(val name: String, val size: Long, val path: String, val uri: Uri, val mtime: Long)
+    data class Item(
+        val name: String,
+        val size: Long,
+        val path: String,
+        val uri: Uri,
+        val mtime: Long,
+        val title: String = "",
+        val artist: String = "",
+        val album: String = "",
+        val albumArtist: String = "",
+        val genre: String = "",
+        val date: String = "",
+        val durationMs: Long = 0L,
+    )
 
     private const val PREFS = "hx_library"
     private val AUDIO = setOf("mp3", "flac", "wav", "m4a", "aac", "ogg", "opus", "wma", "aif", "aiff", "alac", "ape", "wv", "dsf", "dff")
@@ -116,8 +134,10 @@ object LibraryStore {
 
     /** Rescans every granted folder on the calling thread (call from a background thread). Returns the track count. */
     fun rescan(ctx: Context): Int {
-        val all = ArrayList<Item>()
-        for (t in grantedTrees(ctx)) try { all += scanTree(ctx.contentResolver, t) } catch (_: Exception) {}
+        val scanned = ArrayList<Item>()
+        for (t in grantedTrees(ctx)) try { scanned += scanTree(ctx.contentResolver, t) } catch (_: Exception) {}
+        // Tag extraction runs on the folder-scan worker, never on the playback or UI thread.
+        val all = scanned.map { readMetadata(ctx, it) }
         items = all
         PickedFiles.putAll(ctx, all)
         return all.size
@@ -129,12 +149,75 @@ object LibraryStore {
 
     fun json(): String {
         val a = JSONArray()
-        items.forEach { a.put(JSONObject().put("name", it.name).put("size", it.size).put("path", it.path).put("mtime", it.mtime).put("nativeUri", it.uri.toString())) }
+        items.forEach { item ->
+            val row = JSONObject()
+                .put("name", item.name).put("size", item.size).put("path", item.path)
+                .put("mtime", item.mtime).put("nativeUri", item.uri.toString())
+            if (item.title.isNotBlank()) row.put("title", item.title)
+            if (item.artist.isNotBlank()) row.put("artist", item.artist)
+            if (item.album.isNotBlank()) row.put("album", item.album)
+            if (item.albumArtist.isNotBlank()) row.put("albumArtist", item.albumArtist)
+            if (item.genre.isNotBlank()) row.put("genre", item.genre)
+            if (item.date.isNotBlank()) row.put("date", item.date)
+            if (item.durationMs > 0) row.put("durationMs", item.durationMs)
+            a.put(row)
+        }
         return a.toString()
     }
 
     fun foldersJson(ctx: Context): String {
         val a = JSONArray(); grantedTrees(ctx).forEach { a.put(it.toString()) }; return a.toString()
+    }
+
+    private fun readMetadata(ctx: Context, item: Item): Item {
+        if (item.name.substringAfterLast('.', "").equals("lrc", ignoreCase = true)) return item
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(ctx, item.uri)
+            fun value(key: Int): String = retriever.extractMetadata(key)?.trim().orEmpty()
+            item.copy(
+                title = value(MediaMetadataRetriever.METADATA_KEY_TITLE),
+                artist = value(MediaMetadataRetriever.METADATA_KEY_ARTIST),
+                album = value(MediaMetadataRetriever.METADATA_KEY_ALBUM),
+                albumArtist = value(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST),
+                genre = value(MediaMetadataRetriever.METADATA_KEY_GENRE),
+                date = value(MediaMetadataRetriever.METADATA_KEY_DATE),
+                durationMs = value(MediaMetadataRetriever.METADATA_KEY_DURATION).toLongOrNull() ?: 0L
+            )
+        } catch (_: Exception) {
+            item
+        } finally {
+            try { retriever.release() } catch (_: Exception) {}
+        }
+    }
+
+    /** Embedded cover art is loaded only when requested for a visible track, not for the whole library JSON. */
+    fun artworkDataUri(ctx: Context, itemUri: Uri): String? {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(ctx, itemUri)
+            val bytes = retriever.embeddedPicture ?: return null
+            if (bytes.isEmpty() || bytes.size > 8 * 1024 * 1024) return null
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            var sample = 1
+            while (maxOf(bounds.outWidth / sample, bounds.outHeight / sample) > 512) sample *= 2
+            val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+                ?: return null
+            try {
+                ByteArrayOutputStream().use { stream ->
+                    if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 84, stream)) return null
+                    "data:image/jpeg;base64," + Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
+                }
+            } finally {
+                bitmap.recycle()
+            }
+        } catch (_: Exception) {
+            null
+        } finally {
+            try { retriever.release() } catch (_: Exception) {}
+        }
     }
 
     private fun scanTree(cr: ContentResolver, tree: Uri): List<Item> {
