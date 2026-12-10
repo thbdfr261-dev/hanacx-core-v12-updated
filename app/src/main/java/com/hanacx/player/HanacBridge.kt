@@ -38,7 +38,7 @@ class HanacBridge(private val ctx: Context, private val host: Host) {
     /** Native path: decode + Oboe. Returns false when the file was not picked through the chooser (unknown Uri). */
     @JavascriptInterface fun playPicked(fileName: String, size: Long, startMs: Long, title: String?, artist: String?, bitPerfect: Boolean): Boolean {
         val uri = PickedFiles.find(fileName, size) ?: return false
-        PlaybackEngine.playNative(uri, startMs, title ?: fileName, artist, bitPerfect)
+        if (!PlaybackEngine.playNative(uri, startMs, title ?: fileName, artist, bitPerfect)) return false
         startService()
         return true
     }
