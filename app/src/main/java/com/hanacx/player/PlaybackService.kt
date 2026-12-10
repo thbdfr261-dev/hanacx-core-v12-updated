@@ -68,7 +68,7 @@ class PlaybackService : Service() {
                 override fun onSkipToNext() = PlaybackEngine.command("next")
                 override fun onSkipToPrevious() = PlaybackEngine.command("prev")
                 override fun onStop() = PlaybackEngine.command("stop")
-                override fun onSeekTo(pos: Long) { PlaybackEngine.seekNative(pos) }
+                override fun onSeekTo(pos: Long) { PlaybackEngine.seekTo(pos) }
             })
             isActive = true
         }
