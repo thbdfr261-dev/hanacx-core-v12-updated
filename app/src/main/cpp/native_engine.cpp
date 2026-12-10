@@ -170,7 +170,7 @@ size_t writeMixed(Engine* e, const float* src, size_t frames) {
         // The ring may take less than offered; the fade only advances by what it took, the rest is re-mixed on the next call.
         const size_t take = std::min<size_t>({frames, e->xf.remaining(), (size_t)Engine::kMixChunk});
         e->xf.peekMix(src, take, e->xmix.data());
-        const size_t n = pushFrames(e.get(), e->xmix.data(), take);
+        const size_t n = pushFrames(e, e->xmix.data(), take);
         e->xf.consume(n);
         return n;
     }
@@ -188,11 +188,11 @@ bool drainIn(Engine* e) {
 // PRODUCER THREAD ONLY: frames at the CURRENT FILE's rate. Same contract as ring.write: returns input frames consumed (0 = busy, retry).
 size_t writeIn(Engine* e, const float* src, size_t frames) {
     if (!e->inConv) return writeMixed(e, src, frames);
-    if (!drainIn(e.get())) return 0;
+    if (!drainIn(e)) return 0;
     e->inTailLeft = -1;                                           // new material after an end of stream: the flushed tail is no longer the end
     const size_t take = std::min<size_t>(frames, (size_t)Engine::kInChunk);
     e->inN = (size_t)e->inRs.process(src, (int)take, e->inPend.data()); e->inOff = 0;
-    drainIn(e.get());                                                   // leftovers (ring nearly full) go out on the next call
+    drainIn(e);                                                   // leftovers (ring nearly full) go out on the next call
     return take;
 }
 
@@ -201,16 +201,16 @@ size_t writeIn(Engine* e, const float* src, size_t frames) {
 // (call repeatedly, sleeping in between, while it returns false). Idempotent; nFlush / nSetInputRate / new writes re-arm it.
 bool finishIn(Engine* e) {
     if (!e->inConv) return true;
-    if (!drainIn(e.get())) return false;
+    if (!drainIn(e)) return false;
     if (e->inTailLeft == 0) return true;
     if (e->inTailLeft < 0) e->inTailLeft = e->inRs.latencyFrames() + 2;
     while (e->inTailLeft > 0) {
         const int n = std::min(e->inTailLeft, Engine::kInChunk);
         e->inN = (size_t)e->inRs.process(e->inZeros.data(), n, e->inPend.data()); e->inOff = 0;
         e->inTailLeft -= n;
-        if (!drainIn(e.get())) return false;                            // ring full: the remaining zeros are fed on the next call
+        if (!drainIn(e)) return false;                            // ring full: the remaining zeros are fed on the next call
     }
-    return drainIn(e.get());
+    return drainIn(e);
 }
 
 }  // namespace
@@ -329,7 +329,7 @@ JNIEXPORT jboolean JNICALL Java_com_hanacx_player_audio_NativeEngine_nEndOfStrea
 JNIEXPORT jint JNICALL Java_com_hanacx_player_audio_NativeEngine_nXfadeCapture(JNIEnv* env, jobject, jfloatArray arr, jint offsetFrames, jint frames) {
     auto e = engineSnapshot();
     if (!e || frames <= 0 || offsetFrames < 0) return 0;
-    if (e->inConv && !drainIn(e.get())) return -1;                       // frames converted before the capture began must reach the ring first: -1 = busy, retry
+    if (e->inConv && !drainIn(e)) return -1;                       // frames converted before the capture began must reach the ring first: -1 = busy, retry
     jfloat* p = (jfloat*)env->GetPrimitiveArrayCritical(arr, nullptr);
     if (!p) return 0;
     const float* src = p + (size_t)offsetFrames * (size_t)e->srcCh;
@@ -349,7 +349,7 @@ JNIEXPORT jint JNICALL Java_com_hanacx_player_audio_NativeEngine_nXfadeCapture(J
 JNIEXPORT jboolean JNICALL Java_com_hanacx_player_audio_NativeEngine_nSetInputRate(JNIEnv*, jobject, jint rate) {
     auto e = engineSnapshot();
     if (!e) return JNI_TRUE;
-    if (e->inConv && !drainIn(e.get())) return JNI_FALSE;
+    if (e->inConv && !drainIn(e)) return JNI_FALSE;
     e->inOff = e->inN = 0; e->inTailLeft = -1;
     if (rate <= 0 || rate == e->reqRate) { e->inConv = false; e->inRate = rate; return JNI_TRUE; }
     if (e->bitPerfect) return JNI_FALSE;
@@ -428,7 +428,7 @@ JNIEXPORT jboolean JNICALL Java_com_hanacx_player_audio_NativeEngine_nXfadeCompl
     while (e->xf.remaining() > 0) {
         const size_t take = std::min<size_t>(e->xf.remaining(), (size_t)Engine::kMixChunk);
         e->xf.peekMix(nullptr, take, e->xmix.data());
-        const size_t n = pushFrames(e.get(), e->xmix.data(), take);
+        const size_t n = pushFrames(e, e->xmix.data(), take);
         if (!n) return JNI_FALSE;
         e->xf.consume(n);
     }
