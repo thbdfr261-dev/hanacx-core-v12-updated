@@ -326,6 +326,21 @@
                     </details>
 
                     <details class="aura-card p-4 flex flex-col gap-3">
+                        <summary class="hx-integration-summary cursor-pointer list-none flex items-center justify-between gap-3 min-h-11" aria-label="สถานะ Android App Audio Capture">
+                            <span class="min-w-0"><strong class="block text-xs">02 · Android App Audio Capture</strong><span class="micro-label" style="color:var(--text-secondary)">MediaProjection → AudioRecord → JNI (separate from file playback)</span></span>
+                            <span class="tnum micro-label px-2 py-1 aura-ctrl aura-subsurface">${(window.AURA_CAPTURE && typeof window.AURA_CAPTURE.startCapture === 'function' && typeof window.AURA_CAPTURE.getCaptureStatus === 'function') ? 'CAPTURE BRIDGE DETECTED' : 'NOT IMPLEMENTED'}</span>
+                        </summary>
+                        <div class="flex flex-col gap-2.5 pt-2">
+                            <p class="micro-label" style="color:var(--text-secondary)">ระบบนี้แตกต่างจาก Native Oboe Playback: Oboe ที่มีอยู่ใช้ถอดรหัสไฟล์ในคลังของแอป ส่วน App Audio Capture ต้องมี MediaProjection, AudioRecord และ AudioPlaybackCaptureConfiguration พร้อม service/permission และ JavaScript bridge แยกต่างหาก ซึ่งยังไม่พบ Implementation ใน Android source ของ build นี้</p>
+                            <div class="aura-subsurface p-3 flex flex-col gap-1">
+                                <span class="tnum micro-label font-semibold">CAPTURE STATUS</span>
+                                <span class="text-xs">${(window.AURA_CAPTURE && typeof window.AURA_CAPTURE.startCapture === 'function' && typeof window.AURA_CAPTURE.getCaptureStatus === 'function') ? 'พบ Capture API — ยังต้องตรวจสิทธิ์และการรับ PCM ก่อนยืนยันว่าใช้งานได้' : 'ไม่พร้อมใช้งานใน APK นี้ — ยังจับเสียงจาก YouTube หรือแอปอื่นผ่าน Android Native ไม่ได้'}</span>
+                                <span class="micro-label" style="color:var(--text-muted)">สถานะ Native Oboe File Playback แสดงอยู่ในแผง NATIVE PLAYBACK ด้านบน ไม่ใช้ checkbox ซ้ำที่นี่</span>
+                            </div>
+                        </div>
+                    </details>
+
+                    <details class="aura-card p-4 flex flex-col gap-3">
                         <summary class="hx-integration-summary cursor-pointer list-none flex items-center justify-between gap-3 min-h-11" aria-label="เปิดหรือพับ WASM Worker และ Plugin Runtime">
                             <span class="min-w-0"><strong class="block text-xs">03 · WASM / Worker / Plugin Runtime</strong><span class="micro-label" style="color:var(--text-secondary)">Bounded PCM bridge · fixed buffer pool · plugin host</span></span>
                             <span class="tnum micro-label px-2 py-1 aura-ctrl aura-subsurface">${(window.AURA_BACKEND && typeof window.AURA_BACKEND.startWasmCapture === 'function' && typeof window.AURA_BACKEND.setMode === 'function') ? (window.AURA_BACKEND.standalone ? 'WORKER FALLBACK (JS)' : 'WASM ADAPTER DETECTED') : 'WASM ADAPTER MISSING'}</span>
