@@ -26,7 +26,7 @@ class NativeTrackPlayer(
 
     interface Host {
         /** What the decoder really hands us. srcBits = bit depth of the file (0 = unknown); decodeBits = exact bits our float pipeline keeps (8/16/24). Called before [openOutput]. */
-        fun onFormat(srcBits: Int, decodeBits: Int, lossless: Boolean, channels: Int, queued: Boolean)
+        fun onFormat(srcBits: Int, decodeBits: Int, lossless: Boolean, channels: Int, queued: Boolean, uri: Uri)
         /** Open/reopen the engine for this PCM format (channels = SOURCE channels, 1..8). Called on the decoder thread. */
         fun openOutput(rate: Int, channels: Int): Boolean
         fun onDuration(ms: Long)
@@ -212,7 +212,7 @@ class NativeTrackPlayer(
                 if (bytesPer(enc) == 0) { host.onError("unsupported PCM encoding $enc"); return false }
                 if (c !in 1..8) { host.onError("unsupported channel count $c"); return false }
                 inCh = c
-                host.onFormat(srcBits, minOf(bitsOf(enc), 24), lossless, c, kind == Kind.NEXT)
+                host.onFormat(srcBits, minOf(bitsOf(enc), 24), lossless, c, kind == Kind.NEXT, curUri)
                 if (hopRate != 0 && r == hopRate && c == activeCh) {
                     fileRate = r; hopRate = 0                                  // the engine already converts this file to the stream's rate
                 } else if (rate == 0 || r != rate || c != activeCh) {
