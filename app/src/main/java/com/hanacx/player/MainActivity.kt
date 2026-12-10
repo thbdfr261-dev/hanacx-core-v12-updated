@@ -103,6 +103,10 @@ class MainActivity : AppCompatActivity() {
             override fun cmd(name: String) {
                 web.post { web.evaluateJavascript("window.HanacNative&&HanacNative._cmd('$name')", null) }
             }
+            override fun seek(ms: Long) {
+                val safeMs = ms.coerceAtLeast(0L)
+                web.post { web.evaluateJavascript("window.HanacNative&&HanacNative._cmd('seek',$safeMs)", null) }
+            }
         }
 
         web.settings.apply {
