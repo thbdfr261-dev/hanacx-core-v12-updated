@@ -104,7 +104,10 @@ public:
         // larger callback than the preallocated scratch buffer, render it in bounded chunks.
         const int32_t chunkCapacity = (int32_t)(scratch_.size() / (size_t)ch);
         if (chunkCapacity <= 0) {
-            std::memset(data, 0, sizeof(float) * (size_t)frames * (size_t)ch);
+            const size_t samples = (size_t)frames * (size_t)ch;
+            const size_t sampleBytes = cfg_.intBits == 16 ? sizeof(int16_t)
+                : (cfg_.intBits == 0 ? sizeof(float) : sizeof(int32_t));
+            std::memset(data, 0, samples * sampleBytes);
             return oboe::DataCallbackResult::Continue;
         }
 
