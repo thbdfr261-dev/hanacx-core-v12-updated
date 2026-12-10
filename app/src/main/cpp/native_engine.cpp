@@ -329,7 +329,7 @@ JNIEXPORT jboolean JNICALL Java_com_hanacx_player_audio_NativeEngine_nEndOfStrea
 JNIEXPORT jint JNICALL Java_com_hanacx_player_audio_NativeEngine_nXfadeCapture(JNIEnv* env, jobject, jfloatArray arr, jint offsetFrames, jint frames) {
     auto e = engineSnapshot();
     if (!e || frames <= 0 || offsetFrames < 0) return 0;
-    if (e->inConv && !drainIn(e)) return -1;                       // frames converted before the capture began must reach the ring first: -1 = busy, retry
+    if (e->inConv && !drainIn(e.get())) return -1;                       // frames converted before the capture began must reach the ring first: -1 = busy, retry
     jfloat* p = (jfloat*)env->GetPrimitiveArrayCritical(arr, nullptr);
     if (!p) return 0;
     const float* src = p + (size_t)offsetFrames * (size_t)e->srcCh;
@@ -349,7 +349,7 @@ JNIEXPORT jint JNICALL Java_com_hanacx_player_audio_NativeEngine_nXfadeCapture(J
 JNIEXPORT jboolean JNICALL Java_com_hanacx_player_audio_NativeEngine_nSetInputRate(JNIEnv*, jobject, jint rate) {
     auto e = engineSnapshot();
     if (!e) return JNI_TRUE;
-    if (e->inConv && !drainIn(e)) return JNI_FALSE;
+    if (e->inConv && !drainIn(e.get())) return JNI_FALSE;
     e->inOff = e->inN = 0; e->inTailLeft = -1;
     if (rate <= 0 || rate == e->reqRate) { e->inConv = false; e->inRate = rate; return JNI_TRUE; }
     if (e->bitPerfect) return JNI_FALSE;
@@ -428,7 +428,7 @@ JNIEXPORT jboolean JNICALL Java_com_hanacx_player_audio_NativeEngine_nXfadeCompl
     while (e->xf.remaining() > 0) {
         const size_t take = std::min<size_t>(e->xf.remaining(), (size_t)Engine::kMixChunk);
         e->xf.peekMix(nullptr, take, e->xmix.data());
-        const size_t n = pushFrames(e, e->xmix.data(), take);
+        const size_t n = pushFrames(e.get(), e->xmix.data(), take);
         if (!n) return JNI_FALSE;
         e->xf.consume(n);
     }
