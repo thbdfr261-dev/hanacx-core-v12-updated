@@ -78,6 +78,7 @@ private:
     SpscRing* ring_ = nullptr;
     std::vector<float> pend_, zeros_;
     size_t pendOff_ = 0, pendN_ = 0; int tailLeft_ = -1;   // -1 = not finished, >0 = zeros still to feed, 0 = finished
+    std::atomic<size_t> pendingDstFrames_{0}; // status snapshot for readers; producer alone owns pendOff_ / pendN_
     int ch_ = 2; double src_ = 0, dst_ = 0; uint32_t epoch_ = 0;
 };
 
