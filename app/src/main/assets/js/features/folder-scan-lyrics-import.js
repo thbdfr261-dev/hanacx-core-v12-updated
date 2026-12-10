@@ -368,10 +368,18 @@
         }
         if (fresh.length) { state.songs.unshift(...fresh); state.isScanned = true; state.librarySubTab = 'songs'; }
         if (fresh.length || relinked) { renderApp(); showToast(`โฟลเดอร์เพลง: เพิ่ม ${fresh.length} • เชื่อมใหม่ ${relinked} รายการ`); }
-        // Start embedded-art / external-art lookup as soon as native tracks enter the library;
-        // lookupTrackArtwork first checks the SAF file's embedded cover before any network lookup.
+        // Hydrate a small visible-first batch in the background, one file at a time.
+        // Each native SAF lookup enters MediaMetadataRetriever through the Java bridge; parallel
+        // calls can saturate Binder / storage providers and delay the first screen render.
         if (fresh.length && typeof lookupTrackArtwork === 'function') {
-          fresh.slice(0, 80).forEach(track => { if (!getTrackArtwork(track)) lookupTrackArtwork(track); });
+          const artworkQueue = fresh.slice(0, 20);
+          (async () => {
+            for (let i = 0; i < artworkQueue.length; i++) {
+              const track = artworkQueue[i];
+              try { if (!getTrackArtwork(track)) await lookupTrackArtwork(track); } catch (_) {}
+              if (i % 3 === 2) await tick();
+            }
+          })();
         }
         // lyrics: .lrc next to the song (same folder + base name), read through the same server
         for (let i = 0; i < fresh.length; i++) {
