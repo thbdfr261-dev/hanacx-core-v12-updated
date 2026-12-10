@@ -14,7 +14,7 @@ int main() {
     //    ideal 48k sine (time-aligned) with no gaps, repeats or reordering.
     {
         SpscRing ring; ring.allocate(2048, 2); ResamplingWriter w; w.prepare(44100, 48000, 2, &ring);
-        const size_t N = 44100 * 3; std::atomic<bool> done{false};
+        const size_t N = 44100 * 3; std::atomic<bool> done{false}, badPendingSnapshot{false};
         std::vector<float> got; got.reserve(48000 * 4 * 2);
         std::thread prod([&] {
             std::vector<float> in(1500 * 2); size_t pos = 0; unsigned s = 7;
@@ -28,13 +28,14 @@ int main() {
         std::thread cons([&] { std::vector<float> b(2 * 300);
             while (true) {
                 const size_t pending = w.pendingDstFrames(); // concurrent status read must not race producer-owned SRC buffers
-                if (pending > 8192) { ++fails; break; }
+                if (pending > 8192) { badPendingSnapshot.store(true, std::memory_order_relaxed); break; }
                 const size_t n = ring.read(b.data(), 300);
                 got.insert(got.end(), b.begin(), b.begin() + 2 * n);
                 if (!n) { if (done && ring.readAvailable() == 0) break; std::this_thread::yield(); }
             }
         });
         prod.join(); cons.join();
+        CHECK(!badPendingSnapshot.load(std::memory_order_relaxed), "pending-frame telemetry remains within its bounded SRC buffer during concurrent reads");
         double err = 0, sig = 0, errR = 0; size_t n = 0;
         for (size_t k = 20000; k < 48000 * 3 - 2000; ++k) { const double ref = 0.5 * std::sin(2 * kPi * 1000.0 * (double)k / 48000.0);
             err += (got[2*k] - ref) * (got[2*k] - ref); errR += (got[2*k+1] + ref) * (got[2*k+1] + ref); sig += ref * ref; ++n; }
