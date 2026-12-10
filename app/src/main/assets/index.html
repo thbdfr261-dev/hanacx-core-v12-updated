@@ -7,9 +7,6 @@
     <meta http-equiv="Content-Security-Policy" content="script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; object-src 'none'; base-uri 'self'">
     <title>AURA OS // HANAC-X SOUND LAB</title>
     <meta name="theme-color" content="#000000">
-    <link rel="icon" type="image/png" href="icon-192.png">
-    <link rel="apple-touch-icon" href="apple-touch-icon.png">
-    <link rel="manifest" href="manifest.webmanifest">
 
     <!-- Tailwind CSS -->
     <!-- offline only: vendor/ is filled by tools/fetch_vendor.py (Gradle runs it and fails the build if a file is missing). There is deliberately NO CDN fallback: remote script would run next to the HanacBridge. -->
@@ -17,7 +14,6 @@
     <script src="js/tailwind-config.js"></script>
 
     <!-- Google Fonts: IBM Plex Sans Thai, Inter & IBM Plex Mono -->
-    <link rel="stylesheet" href="vendor/fonts.css">
 
     <!-- Lucide Icons -->
     <script src="vendor/lucide-0.454.0.min.js"></script>
@@ -553,21 +549,14 @@
  ====================================================================== -->
     <script src="js/features/radio-directory.js"></script>
     <script src="js/audio/standalone-backend.js"></script>
-    <script type="module">
-      // Companion source lives in the HANAC-X repository at browser-audio/src.
-      // If this standalone file is opened without the repository package, the
-      // existing Web Audio Demo remains available and no false backend state is shown.
+    <script>
+      // The optional browser-audio adapter is not part of this Android source package.
+      // Install the explicit JS fallback without requesting a missing module (no startup 404).
       try {
-        const { AuraUiBackend } = await import('./browser-audio/src/aura-ui-backend.js');
-        window.AURA_BACKEND = new AuraUiBackend({
-          onStatus: status => { window.AURA_BACKEND_STATUS = status; }
-        });
-        if (window.HANACX && window.HANACX.getNativeStatus && window.HANACX_BRIDGE) {
-          window.HANACX_BRIDGE.setAdapter('native');
-        }
+        window.AURA_BACKEND = window.__createStandaloneBackend();
+        window.AURA_BACKEND_SOURCE = 'standalone-js-fallback';
       } catch (error) {
         window.AURA_BACKEND_LOAD_ERROR = error && error.message ? error.message : String(error);
-        try { window.AURA_BACKEND = window.__createStandaloneBackend(); } catch (_) {}
       }
     </script>
 <script src="js/features/folder-scan-lyrics-import.js"></script>
