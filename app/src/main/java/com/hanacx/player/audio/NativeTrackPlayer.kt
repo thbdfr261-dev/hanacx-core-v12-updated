@@ -9,6 +9,7 @@ import android.net.Uri
 import android.util.Log
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Decodes one file with MediaExtractor + MediaCodec (float PCM when the codec allows) and feeds [NativeEngine].
@@ -25,7 +26,7 @@ class NativeTrackPlayer(
 
     interface Host {
         /** What the decoder really hands us. srcBits = bit depth of the file (0 = unknown); decodeBits = exact bits our float pipeline keeps (8/16/24). Called before [openOutput]. */
-        fun onFormat(srcBits: Int, decodeBits: Int, lossless: Boolean, channels: Int)
+        fun onFormat(srcBits: Int, decodeBits: Int, lossless: Boolean, channels: Int, queued: Boolean)
         /** Open/reopen the engine for this PCM format (channels = SOURCE channels, 1..8). Called on the decoder thread. */
         fun openOutput(rate: Int, channels: Int): Boolean
         fun onDuration(ms: Long)
@@ -45,9 +46,9 @@ class NativeTrackPlayer(
     fun halt() { stopReq = true }
     fun seek(ms: Long) { seekToMs = ms.coerceAtLeast(0) }
     /** Queue the next file for gapless playback (null clears). Only used when its rate/channels equal the current stream. */
-    fun queueNext(next: Uri?) { nextUri = next }
+    fun queueNext(next: Uri?) { nextUri.set(next) }
 
-    @Volatile private var nextUri: Uri? = null
+    private val nextUri = AtomicReference<Uri?>(null)
     private var activeCh = 0
     private var gapUri: Uri? = null; private var gapDur = 0L; private var gapAtFrames = 0L     // decoder thread only
     private var gapPrevUri: Uri? = null                                                          // the file the page still believes is playing while a gapless hop is pending
@@ -129,7 +130,7 @@ class NativeTrackPlayer(
      */
     private fun xfWantsCapture(durMs: Long, posMs: Long): Boolean {
         val ms = host.crossfadeMs()
-        val q = nextUri
+        val q = nextUri.get()
         if (xfChecked || ms <= 0 || q == null || durMs <= 0 || rate <= 0 || activeCh <= 0) return false
         if (NativeEngine.nXfadeRemaining() > 0) return false                          // this file is itself still fading in: very short track, keep it simple
         val fadeMs = minOf(ms.toLong(), durMs / 3)                                    // like the web crossfade: at most a third of the track
@@ -211,7 +212,7 @@ class NativeTrackPlayer(
                 if (bytesPer(enc) == 0) { host.onError("unsupported PCM encoding $enc"); return false }
                 if (c !in 1..8) { host.onError("unsupported channel count $c"); return false }
                 inCh = c
-                host.onFormat(srcBits, minOf(bitsOf(enc), 24), lossless, c)
+                host.onFormat(srcBits, minOf(bitsOf(enc), 24), lossless, c, kind == Kind.NEXT)
                 if (hopRate != 0 && r == hopRate && c == activeCh) {
                     fileRate = r; hopRate = 0                                  // the engine already converts this file to the stream's rate
                 } else if (rate == 0 || r != rate || c != activeCh) {
@@ -236,7 +237,7 @@ class NativeTrackPlayer(
                         // The queued file is already in the ring (up to ~1 s ahead) but the page still shows the OLD file, so this seek is aimed at it.
                         // Cancel the hop: drop the buffered audio, restart the old file at the target and queue the next file again.
                         gapUri = null; gapPrevUri = null
-                        if (nextUri == null) nextUri = curUri
+                        if (nextUri.get() == null) nextUri.compareAndSet(null, curUri)
                         NativeEngine.nXfadeRgEnd(false); xfRamp = false; hopRate = 0
                         NativeEngine.nFlush(); eos = false
                         baseMs = s
@@ -256,20 +257,23 @@ class NativeTrackPlayer(
                     // (1) crossfade into the queued file: its tail was held back; write the plain part, then hand over (the fade itself runs inside nWrite)
                     if (xfCapturing) {
                         if (!xfFinished) {
-                            if (nextUri != xfNext) xfFadeFrames = 0         // the page changed / cleared the queue meanwhile: no fade, plain hop
+                            if (nextUri.get() != xfNext) xfFadeFrames = 0         // the page changed / cleared the queue meanwhile: no fade, plain hop
                             xfFade = NativeEngine.nXfadeFinish(xfFadeFrames, 0); xfFinished = true
                         }
                         if (!NativeEngine.nXfadeFlushPlain()) { checkGap(); sleep(4); continue }   // ring full: retry (halt / seek are handled at the top of the loop)
                         xfCapturing = false
-                        val xq = nextUri
-                        if (xq != null && xfFade > 0 && xq == xfNext && switchInput(xfNextRate)) {
-                            nextUri = null
-                            hopRate = xfNextRate
-                            gapAtFrames = NativeEngine.nPlayedFrames() + NativeEngine.nBufferedFrames()   // the next file's first frame becomes audible here
-                            gapFireAt = gapAtFrames + xfFade / 2                                         // the page switches to it in the middle of the fade
-                            gapUri = xq; gapPrevUri = curUri; result = xq
-                            xfRampFade = xfFade; xfRamp = NativeEngine.nXfadeRgTick(0f)      // true only when the engine holds the ReplayGain for this fade
-                            break
+                        val xq = nextUri.get()
+                        if (xq != null && xfFade > 0 && xq == xfNext && nextUri.compareAndSet(xq, null)) {
+                            if (switchInput(xfNextRate)) {
+                                hopRate = xfNextRate
+                                gapAtFrames = NativeEngine.nPlayedFrames() + NativeEngine.nBufferedFrames()   // the next file's first frame becomes audible here
+                                gapFireAt = gapAtFrames + xfFade / 2                                         // the page switches to it in the middle of the fade
+                                gapUri = xq; gapPrevUri = curUri; result = xq
+                                xfRampFade = xfFade; xfRamp = NativeEngine.nXfadeRgTick(0f)      // true only when the engine holds the ReplayGain for this fade
+                                break
+                            } else {
+                                nextUri.compareAndSet(null, xq) // restore only if the queue was not replaced while switching input rate
+                            }
                         }
                         // no fade (tail too short / queue changed): everything went out as plain audio, continue with the ordinary gapless hop below
                     }
@@ -279,15 +283,19 @@ class NativeTrackPlayer(
                         if (!NativeEngine.nXfadeComplete()) { checkGap(); sleep(4) }
                         continue
                     }
-                    val q = nextUri
-                    if (q != null && !eosFlushed) {              // gapless: keep feeding the ring with the next file, no EOS, no reopen
-                        nextUri = null
-                        if (compatible(q) && switchInput(probeRate)) {
-                            hopRate = probeRate
-                            gapAtFrames = NativeEngine.nPlayedFrames() + NativeEngine.nBufferedFrames()   // where the next file becomes audible
-                            gapFireAt = gapAtFrames
-                            gapUri = q; gapPrevUri = curUri; result = q
-                            break
+                    val q = nextUri.get()
+                    if (q != null && !eosFlushed && compatible(q)) {
+                        val nextRate = probeRate
+                        if (nextUri.compareAndSet(q, null)) {
+                            if (switchInput(nextRate)) {
+                                hopRate = nextRate
+                                gapAtFrames = NativeEngine.nPlayedFrames() + NativeEngine.nBufferedFrames()   // where the next file becomes audible
+                                gapFireAt = gapAtFrames
+                                gapUri = q; gapPrevUri = curUri; result = q
+                                break
+                            } else {
+                                nextUri.compareAndSet(null, q)
+                            }
                         }
                     }
                     checkGap()
