@@ -338,27 +338,27 @@
 
       /* Android shell: tracks found by the Kotlin folder scan (HanacNative.library()). No File objects exist for them, so they are served
          from https://appassets.androidplatform.net/saf/<name>|<size> (SafServer.kt, Range-capable) and played natively when possible. */
-      window.nativeFileUrl = it => 'https://appassets.androidplatform.net/saf/' + encodeURIComponent(it.name + '|' + it.size);
+      window.nativeFileUrl = it => 'https://appassets.androidplatform.net/saf/' + encodeURIComponent(it.name + '|' + it.size) + (it.nativeUri ? '?id=' + encodeURIComponent(it.nativeUri) : '');
       window.importNativeLibrary = async function (items) {
         items = Array.isArray(items) ? items : [];
-        const keyOf = (n, z) => n + '|' + z;
+        const keyOf = (n, z, id = '') => id ? (n + '|' + z + '|' + id) : (n + '|' + z);
         const baseOf = p => String(p).replace(/\.[^/.\\]+$/, '').toLowerCase();
         const lrcs = new Map();
         items.forEach(it => { if (extOf(it.name) === 'lrc') lrcs.set(baseOf(it.path), it); });
-        const have = new Map(state.songs.filter(t => t.fileName).map(t => [keyOf(t.fileName, t.fileSize), t]));
+        const have = new Map(state.songs.filter(t => t.fileName).map(t => [keyOf(t.fileName, t.fileSize, t.nativeUri || ''), t]));
         const fresh = [];
         let relinked = 0, n = 0;
         for (const it of items) {
           if (!AUDIO_EXT.has(extOf(it.name))) continue;
-          const url = window.nativeFileUrl(it), old = have.get(keyOf(it.name, it.size));
-          if (old) { if (old.isFile && old.fileUrl !== url) { old.fileUrl = url; old._nativeSaf = true; relinked++; } continue; }   // revive a track whose blob: URL died with the last session
+          const url = window.nativeFileUrl(it), identity = it.nativeUri || '', old = have.get(keyOf(it.name, it.size, identity));
+          if (old) { if (old.isFile && old.fileUrl !== url) { old.fileUrl = url; old.nativeUri = identity; old._nativeSaf = true; relinked++; } continue; }   // revive a track whose blob: URL died with the last session
           const ext = extOf(it.name).toUpperCase(), parts = it.path.split('/');
           const track = {
             id: Date.now() + n++,
             title: it.name.replace(/\.[^/.]+$/, '').replace(/^\s*\d{1,3}\s*[-._)]+\s*/, '').replace(/[._]+/g, ' ').trim() || it.name,
             artist: 'Local Audio File', album: parts.length > 1 ? parts[parts.length - 2] : 'Imported Storage',
             duration: 'FILE', durSec: 0, format: `${ext} Direct`, isFile: true, fileUrl: url,
-            fileName: it.name, fileSize: it.size, mimeType: `audio/${ext.toLowerCase()}`, _embeddedLyrics: '', _nativeSaf: true, _lrcPath: baseOf(it.path)
+            fileName: it.name, fileSize: it.size, nativeUri: identity, mimeType: `audio/${ext.toLowerCase()}`, _embeddedLyrics: '', _nativeSaf: true, _lrcPath: baseOf(it.path)
           };
           track.artworkKey = getTrackArtworkKey(track);
           const cached = state.persistedArtworkByTrackKey?.[track.artworkKey];
