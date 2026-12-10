@@ -4,6 +4,7 @@
 
 Android app (WebView shell around the AURA OS web player) + native audio core (C++17, Oboe) + offline analysis crate (Rust, C ABI).
 Which language is used for which layer, and why: `docs/ARCHITECTURE.md`. Rust crate: `docs/RUST.md`. Measurements: `docs/PERFORMANCE.md`.
+Full-system remediation and verification limits (2026-12-10): `docs/REMEDIATION_2026-12-10.md`.
 
 ## Layout
 | Path | What | Status |
