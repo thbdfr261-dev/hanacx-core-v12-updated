@@ -57,6 +57,8 @@ Remaining: Radio still uses `crossOrigin = 'anonymous'`; stations without suitab
 - Splash/system bars use a dark background; splash art is centered rather than cropped.
 - Misleading rate/buffer controls now show actual rates and device-managed buffering.
 
+Residual Android WebView policy: `MainActivity` still uses `MIXED_CONTENT_ALWAYS_ALLOW` to preserve HTTP radio station compatibility. This was not tightened without a station compatibility matrix; it remains a security-hardening item. A future change should constrain mixed content to media requests or move HTTP radio streams into a separately validated native network path.
+
 Remaining: Tailwind is still the locally vendored Play/runtime JIT build, not precompiled CSS. The ordered JS files have not been bundled with Vite/esbuild. IBM Plex/Inter local CSS is no longer referenced, so fallback typography is used. R8 remains disabled pending JNI/@JavascriptInterface keep rules.
 
 ## Verification
