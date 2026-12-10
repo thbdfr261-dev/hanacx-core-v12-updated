@@ -518,7 +518,12 @@ gap(m) { if (!['off', 'gapless', 'xfade'].includes(m)) return; cfg.gap = m; save
   let prepTok = 0, fireTok = 0, fireTimer = 0, ovTimer = 0;
 
   const deckReady = () => decks.length === 2;
-  function setActive(i) { active = i; hxAudio.audioEl = decks[i].el; rgNode = decks[i].rg; }
+  function setActive(i) {
+    active = i;
+    hxAudio.audioEl = decks[i].el;
+    rgNode = decks[i].rg;
+    if (typeof window.hxNativeAttachEl === 'function') window.hxNativeAttachEl(hxAudio.audioEl);
+  }
   function clearDeck(el) { try { el.pause(); } catch (_) {} try { el.removeAttribute('src'); el.load(); } catch (_) {} }
   function setFade(i, v) {
     try { const g = decks[i].fade.gain, n = hxAudio.ctx.currentTime; g.cancelScheduledValues(0); g.setValueAtTime(v, n); } catch (_) {}
