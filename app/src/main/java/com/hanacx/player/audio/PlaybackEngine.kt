@@ -28,20 +28,24 @@ object PlaybackEngine {
 
     private lateinit var app: Context
     private val main = Handler(Looper.getMainLooper())
-    private var player: NativeTrackPlayer? = null
-    private var durationMs = 0L
+    @Volatile private var player: NativeTrackPlayer? = null
+    @Volatile private var durationMs = 0L
     private var wantBitPerfect = false
-    private var lastError = ""
-    private var dacName = ""
-    private var bitPerfectActive = false
+    @Volatile private var lastError = ""
+    @Volatile private var dacName = ""
+    @Volatile private var bitPerfectActive = false
     private var bpIntBits = 0
     private var routedDac: android.media.AudioDeviceInfo? = null
     private var openKey = ""          // "rate/ch/bp" of the stream that is currently open
-    private var endedSent = false
-    private var currentUri: Uri? = null
-    private var lostSeen = false      // output device vanished (USB DAC unplugged...): paused, waiting for the user to resume
-    private var lostPosMs = 0L
-    private var srcBits = 0; private var decodeBits = 0; private var lossless = false; private var srcChannels = 2
+    @Volatile private var endedSent = false
+    @Volatile private var currentUri: Uri? = null
+    @Volatile private var lostSeen = false      // output device vanished (USB DAC unplugged...): paused, waiting for the user to resume
+    @Volatile private var lostPosMs = 0L
+    @Volatile private var srcBits = 0
+    @Volatile private var decodeBits = 0
+    @Volatile private var lossless = false
+    @Volatile private var srcChannels = 2
+    @Volatile private var depthTruncated = false
     private data class QueuedTrack(val uri: Uri, val title: String, val artist: String)
     private data class TrackFormat(val uri: Uri, val srcBits: Int, val decodeBits: Int, val lossless: Boolean, val channels: Int)
     @Volatile private var queuedTrack: QueuedTrack? = null
@@ -49,7 +53,7 @@ object PlaybackEngine {
     private var shutdownWaiter: Thread? = null
     @Volatile private var gaplessCount = 0
     @Volatile private var xfadeMs = 0       // native crossfade length (0 = off), set by the page via HanacBridge.setCrossfade
-    private var depthTruncated = false// decoder handed us fewer bits than the file has -> never call that bit-perfect
+    // Decoder handed us fewer bits than the file has -> never call that bit-perfect.
 
     fun init(ctx: Context) { if (!::app.isInitialized) app = ctx.applicationContext }
 
