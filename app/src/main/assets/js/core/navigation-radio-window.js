@@ -166,6 +166,9 @@
         async function startBrowserCapture(kind) {
             const runtime = state.captureRuntime;
             try {
+                if (kind === 'tab' && window.HanacNative?.available && !window.AURA_CAPTURE?.startCapture) {
+                    throw new Error('APK นี้มี Native Oboe สำหรับเล่นไฟล์ในคลังเท่านั้น — Android App Audio Capture ยังไม่มี MediaProjection/AudioRecord implementation');
+                }
                 if (HANACX_BRIDGE.mode === 'native') {
                     if (kind !== 'tab') throw new Error('Android Native Capture รองรับเสียง Playback จากแอปอื่น ไม่ใช่ Microphone');
                     if (!window.AURA_BACKEND?.requestNativeCapture())
