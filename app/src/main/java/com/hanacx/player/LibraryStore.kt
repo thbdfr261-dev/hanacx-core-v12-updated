@@ -20,6 +20,9 @@ object PickedFiles {
     private val map = object : LinkedHashMap<String, Uri>() { override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Uri>?) = size > MAX }
     private var loaded = false
 
+    private fun key(name: String, size: Long, selector: String) = "$name|$size|$selector"
+    private fun legacyKey(name: String, size: Long) = "$name|$size"
+
     @Synchronized fun init(ctx: Context) {
         if (loaded) return
         loaded = true
@@ -34,23 +37,50 @@ object PickedFiles {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("map", o.toString()).apply()
     }
 
-    /** Files from the chooser. Takes a persistable read grant for each (needs ACTION_OPEN_DOCUMENT; GET_CONTENT grants die with the process). */
+    /** Chooser entries keep a legacy name/size key because the browser File object has no SAF URI identity. */
     @Synchronized fun remember(ctx: Context, uris: Array<Uri>?) {
         if (uris.isNullOrEmpty()) return
         uris.forEach { u ->
             try { ctx.contentResolver.takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
             try {
                 ctx.contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
-                    if (c.moveToFirst()) map["${c.getString(0)}|${c.getLong(1)}"] = u
+                    if (c.moveToFirst()) {
+                        val name = c.getString(0) ?: return@use
+                        val size = c.getLong(1)
+                        map[legacyKey(name, size)] = u
+                    }
                 }
             } catch (_: Exception) {}
         }
         save(ctx)
     }
 
-    @Synchronized fun putAll(ctx: Context, items: List<LibraryStore.Item>) { items.forEach { map["${it.name}|${it.size}"] = it.uri }; save(ctx) }
-    @Synchronized fun dropTree(ctx: Context, tree: Uri) { val p = "$tree/document/"; map.values.removeAll { it.toString().startsWith(p) }; save(ctx) }
-    @Synchronized fun find(name: String, size: Long): Uri? = map["$name|$size"]
+    /** Folder entries are keyed by their full document URI so same-name/same-size files never alias. */
+    @Synchronized fun putAll(ctx: Context, items: List<LibraryStore.Item>) {
+        items.forEach {
+            map.remove(legacyKey(it.name, it.size)) // remove stale ambiguous keys from older versions
+            map[key(it.name, it.size, it.uri.toString())] = it.uri
+        }
+        save(ctx)
+    }
+
+    @Synchronized fun dropTree(ctx: Context, tree: Uri) {
+        val prefix = "$tree/document/"
+        map.entries.removeAll { (_, uri) -> uri.toString().startsWith(prefix) }
+        save(ctx)
+    }
+
+    /**
+     * selector is the exact SAF document URI returned with libraryJson().
+     * Without it, an explicitly picked file is preferred; otherwise only a unique folder match is allowed.
+     */
+    @Synchronized fun find(name: String, size: Long, selector: String? = null): Uri? {
+        if (!selector.isNullOrBlank()) return map[key(name, size, selector)] ?: map[legacyKey(name, size)]
+        map[legacyKey(name, size)]?.let { return it }
+        val prefix = "$name|$size|"
+        val matches = map.entries.asSequence().filter { it.key.startsWith(prefix) }.map { it.value }.distinct().take(2).toList()
+        return matches.singleOrNull()
+    }
 }
 
 object LibraryStore {
@@ -99,7 +129,7 @@ object LibraryStore {
 
     fun json(): String {
         val a = JSONArray()
-        items.forEach { a.put(JSONObject().put("name", it.name).put("size", it.size).put("path", it.path).put("mtime", it.mtime)) }
+        items.forEach { a.put(JSONObject().put("name", it.name).put("size", it.size).put("path", it.path).put("mtime", it.mtime).put("nativeUri", it.uri.toString())) }
         return a.toString()
     }
 
