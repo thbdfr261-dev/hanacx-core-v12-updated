@@ -105,6 +105,9 @@ class HanacBridge(private val ctx: Context, private val host: Host) {
     @JavascriptInterface fun rescanLibrary() = LibraryStore.rescanAsync(ctx) { host.libraryChanged(it) }
     /** [{name,size,path,mtime}] from the last scan (audio + .lrc), path relative to the granted folder. */
     @JavascriptInterface fun libraryJson(): String = LibraryStore.json()
+    /** Embedded artwork for one SAF track, requested lazily by the Library UI. */
+    @JavascriptInterface fun trackArtwork(nativeUri: String): String =
+        try { LibraryStore.artworkDataUri(ctx, Uri.parse(nativeUri)) ?: "" } catch (_: Throwable) { "" }
 
     private fun startService() =
         ContextCompat.startForegroundService(ctx, Intent(ctx, PlaybackService::class.java))
