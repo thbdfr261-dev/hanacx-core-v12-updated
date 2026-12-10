@@ -99,7 +99,7 @@ val verifyWebAssets by tasks.registering {
             .map { it.substringBefore('?').substringBefore('#').removePrefix("/") }
             .filter { it.isNotBlank() }
             .distinct()
-        val missing = references.filterNot { File(webAssetsDir, it).isFile }
+        val missing = references.filterNot { File(webAssetsDir, it).isFile }.toList()
         check(missing.isEmpty()) {
             "HANAC-X WebView assets are missing (these references would become 404s):\n" +
                 missing.joinToString("\n") { " - $it" }
