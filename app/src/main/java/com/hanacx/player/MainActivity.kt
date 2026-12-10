@@ -94,8 +94,9 @@ class MainActivity : AppCompatActivity() {
 
         web = WebView(this).apply { setBackgroundColor(Color.TRANSPARENT) }
         cover = ImageView(this).apply {
+            setBackgroundColor(Color.BLACK)
             setImageResource(R.drawable.cover)
-            scaleType = ImageView.ScaleType.CENTER_CROP
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
         }
         val lp = { FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT) }
         setContentView(FrameLayout(this).apply {
