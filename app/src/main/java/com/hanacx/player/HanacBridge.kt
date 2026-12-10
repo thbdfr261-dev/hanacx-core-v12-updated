@@ -54,7 +54,7 @@ class HanacBridge(private val ctx: Context, private val host: Host) {
 
     @JavascriptInterface fun pause() = PlaybackEngine.command("pause")
     @JavascriptInterface fun resume() = PlaybackEngine.command("play")
-    @JavascriptInterface fun seek(ms: Long) = PlaybackEngine.seekNative(ms)
+    @JavascriptInterface fun seek(ms: Long) = PlaybackEngine.seekTo(ms)
     @JavascriptInterface fun stopNative() = PlaybackEngine.stopNative()
     @JavascriptInterface fun endSession() = PlaybackEngine.endSession()
     @JavascriptInterface fun status(): String = PlaybackEngine.statusJson()
