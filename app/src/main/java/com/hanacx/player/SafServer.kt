@@ -4,56 +4,154 @@ import android.content.Context
 import android.webkit.MimeTypeMap
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
+import java.io.ByteArrayInputStream
 import java.io.InputStream
 
 /**
- * Serves granted SAF files to the page at https://appassets.androidplatform.net/saf/<name>|<size> (name URL-encoded), with Range support,
- * so library tracks found by the Kotlin folder scan can use the normal <audio> / Web Audio path when native playback is not possible.
- * Only files already in PickedFiles are reachable; anything else is a 404.
+ * Serves a granted SAF item to Web Audio. The optional id query parameter is the exact
+ * content URI from libraryJson(), avoiding name/size collisions across folders.
  */
 object SafServer {
-    private fun status(code: Int, msg: String) = WebResourceResponse("text/plain", "utf-8", code, msg, emptyMap(), null)
+    private fun status(
+        code: Int,
+        msg: String,
+        headers: Map<String, String> = emptyMap()
+    ) = WebResourceResponse("text/plain", "utf-8", code, msg, headers, ByteArrayInputStream(ByteArray(0)))
 
-    private class Bounded(private val s: InputStream, private var left: Long) : InputStream() {
-        override fun read(): Int { if (left <= 0) return -1; val b = s.read(); if (b >= 0) left--; return b }
-        override fun read(b: ByteArray, o: Int, l: Int): Int {
+    private fun rangeError(total: Long) = status(
+        416,
+        "range not satisfiable",
+        if (total >= 0) mapOf("Content-Range" to "bytes */$total", "Content-Length" to "0") else emptyMap()
+    )
+
+    private class Bounded(private val source: InputStream, private var left: Long) : InputStream() {
+        override fun read(): Int {
             if (left <= 0) return -1
-            val n = s.read(b, o, minOf(l.toLong(), left).toInt()); if (n > 0) left -= n; return n
+            val value = source.read()
+            if (value >= 0) left--
+            return value
         }
-        override fun close() = s.close()
+
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+            if (length == 0) return 0
+            if (left <= 0) return -1
+            val n = source.read(buffer, offset, minOf(length.toLong(), left).toInt())
+            if (n > 0) left -= n.toLong()
+            return n
+        }
+
+        override fun close() = source.close()
+    }
+
+    /** Skip exactly [count] bytes without requiring FileChannel.position(), which SAF cloud providers may not support. */
+    private fun skipFully(input: InputStream, count: Long): Boolean {
+        var remaining = count
+        val discard = ByteArray(8192)
+        while (remaining > 0) {
+            val skipped = input.skip(remaining)
+            if (skipped > 0) {
+                remaining -= skipped
+            } else {
+                val n = input.read(discard, 0, minOf(discard.size.toLong(), remaining).toInt())
+                if (n < 0) return false
+                if (n == 0) continue
+                remaining -= n.toLong()
+            }
+        }
+        return true
     }
 
     fun serve(ctx: Context, req: WebResourceRequest): WebResourceResponse? {
         val path = req.url.path ?: return null
         if (!path.startsWith("/saf/")) return null
-        val key = path.removePrefix("/saf/")                         // Uri.path is already percent-decoded
+        val key = path.removePrefix("/saf/") // Android Uri.path is percent-decoded
         val cut = key.lastIndexOf('|')
-        val name = if (cut > 0) key.substring(0, cut) else return status(400, "bad key")
+        if (cut <= 0) return status(400, "bad key")
+        val name = key.substring(0, cut)
         val size = key.substring(cut + 1).toLongOrNull() ?: return status(400, "bad key")
-        val uri = PickedFiles.find(name, size) ?: return status(404, "not found")
-        return try {
-            val afd = ctx.contentResolver.openAssetFileDescriptor(uri, "r") ?: return status(404, "not found")
+        val selector = req.url.getQueryParameter("id")
+        val uri = PickedFiles.find(name, size, selector) ?: return status(404, "not found")
+
+        var afd: android.content.res.AssetFileDescriptor? = null
+        var input: InputStream? = null
+        try {
+            afd = ctx.contentResolver.openAssetFileDescriptor(uri, "r")
+                ?: return status(404, "not found")
             val total = if (afd.length >= 0) afd.length else size
-            var start = 0L; var end = total - 1; var partial = false
-            req.requestHeaders["Range"]?.let { h ->
-                Regex("bytes=(\\d*)-(\\d*)").matchEntire(h.trim())?.let { m ->
-                    val a = m.groupValues[1]; val b = m.groupValues[2]
-                    if (a.isEmpty() && b.isNotEmpty()) { start = maxOf(0L, total - b.toLong()) }         // suffix range
-                    else if (a.isNotEmpty()) { start = a.toLong(); if (b.isNotEmpty()) end = minOf(end, b.toLong()) }
-                    partial = true
-                }
+            val range = req.requestHeaders.entries.firstOrNull { it.key.equals("Range", ignoreCase = true) }?.value
+
+            // Empty files are valid resources. A Range request against one is unsatisfiable.
+            if (total == 0L) {
+                afd.close(); afd = null
+                return if (range == null) status(
+                    200, "OK", mapOf("Content-Length" to "0", "Accept-Ranges" to "bytes")
+                ) else rangeError(total)
             }
-            if (start > end || start >= total) { afd.close(); return status(416, "range not satisfiable") }
-            val fis = afd.createInputStream()                          // closing it also closes the descriptor
-            fis.channel.position(afd.startOffset + start)
-            val len = end - start + 1
+
+            var start = 0L
+            var end = if (total >= 0) total - 1 else Long.MAX_VALUE
+            var partial = false
+            if (range != null) {
+                if (total < 0) { afd.close(); afd = null; return rangeError(total) }
+                val match = Regex("^bytes=(\\d*)-(\\d*)$").matchEntire(range.trim())
+                    ?: run { afd.close(); afd = null; return rangeError(total) }
+                val first = match.groupValues[1]
+                val last = match.groupValues[2]
+                if (first.isEmpty() && last.isEmpty()) { afd.close(); afd = null; return rangeError(total) }
+
+                if (first.isEmpty()) {
+                    val suffix = last.toLongOrNull()
+                    if (suffix == null || suffix <= 0L) { afd.close(); afd = null; return rangeError(total) }
+                    start = maxOf(0L, total - suffix)
+                } else {
+                    start = first.toLongOrNull() ?: run { afd.close(); afd = null; return rangeError(total) }
+                    if (last.isNotEmpty()) {
+                        val requestedEnd = last.toLongOrNull() ?: run { afd.close(); afd = null; return rangeError(total) }
+                        if (requestedEnd < start) { afd.close(); afd = null; return rangeError(total) }
+                        end = minOf(end, requestedEnd)
+                    }
+                }
+                if (start >= total || start > end) { afd.close(); afd = null; return rangeError(total) }
+                partial = true
+            }
+
+            input = afd.createInputStream()
+            if (start > 0 && !skipFully(input, start)) {
+                input.close(); input = null
+                afd.close(); afd = null
+                return rangeError(total)
+            }
+
+            val length = if (total >= 0) end - start + 1 else Long.MAX_VALUE
             val ext = name.substringAfterLast('.', "").lowercase()
             val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
-                ?: when (ext) { "flac" -> "audio/flac"; "m4a" -> "audio/mp4"; "opus" -> "audio/ogg"; else -> "application/octet-stream" }
-            val h = HashMap<String, String>()
-            h["Accept-Ranges"] = "bytes"; h["Content-Length"] = len.toString(); h["Cache-Control"] = "no-store"
-            if (partial) h["Content-Range"] = "bytes $start-$end/$total"
-            WebResourceResponse(mime, null, if (partial) 206 else 200, if (partial) "Partial Content" else "OK", h, Bounded(fis, len))
-        } catch (e: Exception) { status(404, "unreadable") }
+                ?: when (ext) {
+                    "flac" -> "audio/flac"
+                    "m4a" -> "audio/mp4"
+                    "opus" -> "audio/ogg"
+                    else -> "application/octet-stream"
+                }
+            val headers = HashMap<String, String>()
+            headers["Accept-Ranges"] = "bytes"
+            headers["Cache-Control"] = "no-store"
+            if (total >= 0) headers["Content-Length"] = length.toString()
+            if (partial) headers["Content-Range"] = "bytes $start-$end/$total"
+
+            val body = Bounded(input, length)
+            input = null // Bounded owns the stream now.
+            afd = null   // createInputStream() closes the descriptor when the response body closes.
+            return WebResourceResponse(
+                mime,
+                null,
+                if (partial) 206 else 200,
+                if (partial) "Partial Content" else "OK",
+                headers,
+                body
+            )
+        } catch (_: Exception) {
+            try { input?.close() } catch (_: Exception) {}
+            try { afd?.close() } catch (_: Exception) {}
+            return status(404, "unreadable")
+        }
     }
 }
