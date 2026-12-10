@@ -63,7 +63,7 @@ object PlaybackEngine {
     }
 
     // ---- NATIVE path ----------------------------------------------------------------------------------------------
-    @Synchronized fun playNative(uri: Uri, startMs: Long, t: String?, a: String?, bitPerfect: Boolean) {
+    @Synchronized fun playNative(uri: Uri, startMs: Long, t: String?, a: String?, bitPerfect: Boolean): Boolean {
         if (!stopPlayerLocked()) return false
         // native-ui.js silences the real media element synchronously after this bridge call returns.
         // Posting a second pause back into WebView can arrive after the native facade is active and pause Oboe itself.
