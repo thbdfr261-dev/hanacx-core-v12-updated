@@ -63,7 +63,8 @@ object PickedFiles {
     /** Folder entries are keyed by their full document URI so same-name/same-size files never alias. */
     @Synchronized fun putAll(ctx: Context, items: List<LibraryStore.Item>) {
         items.forEach {
-            map.remove(legacyKey(it.name, it.size)) // remove stale ambiguous keys from older versions
+            // Keep a chooser-owned legacy key: files picked directly in the WebView
+            // do not expose their SAF URI to JavaScript. Folder entries use exact URI keys.
             map[key(it.name, it.size, it.uri.toString())] = it.uri
         }
         save(ctx)
@@ -80,7 +81,7 @@ object PickedFiles {
      * Without it, an explicitly picked file is preferred; otherwise only a unique folder match is allowed.
      */
     @Synchronized fun find(name: String, size: Long, selector: String? = null): Uri? {
-        if (!selector.isNullOrBlank()) return map[key(name, size, selector)] ?: map[legacyKey(name, size)]
+        if (!selector.isNullOrBlank()) return map[key(name, size, selector)]
         map[legacyKey(name, size)]?.let { return it }
         val prefix = "$name|$size|"
         val matches = map.entries.asSequence().filter { it.key.startsWith(prefix) }.map { it.value }.distinct().take(2).toList()
