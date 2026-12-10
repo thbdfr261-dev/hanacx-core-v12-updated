@@ -68,12 +68,15 @@
     seek: function (ms) { B.seek(ms); },
     stop: function () { B.stopNative(); },
     endSession: function () { B.endSession(); },
-    _cmd: function (c) {               // called by Kotlin (notification buttons, audio focus, headset unplug)
+    _cmd: function (c, value) {               // called by Kotlin (notification buttons, audio focus, headset unplug)
       var el = last || (typeof hxAudio !== 'undefined' && hxAudio.audioEl);   // hxAudio is a top-level const: not a window property
       if (c === 'pause') { if (el) el.pause(); }
       else if (c === 'play') { if (el) { var p = el.play(); if (p && p.catch) p.catch(function () {}); } }
       else if (c === 'next') { if (window.nextTrack) window.nextTrack(); }
       else if (c === 'prev') { if (window.prevTrack) window.prevTrack(); }
+      else if (c === 'seek') {
+        try { if (el) el.currentTime = Math.max(0, Number(value) || 0) / 1000; } catch (_) {}
+      }
       else if (c === 'ended') { if (typeof H.onEnded === 'function') H.onEnded(); }
     }
   };
