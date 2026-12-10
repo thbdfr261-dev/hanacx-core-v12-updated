@@ -40,6 +40,7 @@ public:
     int32_t getSampleRate() const { return rate_; } int32_t getChannelCount() const { return ch_; }
     AudioFormat getFormat() const { return fmt_; } SharingMode getSharingMode() const { return share_; }
     int32_t getBufferCapacityInFrames() const { return 1024; }
+    int32_t getFramesPerBurst() const { return fake::dev().cbFrames; }
     Result requestStart() {
         run_ = true;
         th_ = std::thread([this] {
