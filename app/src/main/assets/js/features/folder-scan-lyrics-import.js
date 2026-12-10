@@ -355,9 +355,10 @@
           const ext = extOf(it.name).toUpperCase(), parts = it.path.split('/');
           const track = {
             id: Date.now() + n++,
-            title: it.name.replace(/\.[^/.]+$/, '').replace(/^\s*\d{1,3}\s*[-._)]+\s*/, '').replace(/[._]+/g, ' ').trim() || it.name,
-            artist: 'Local Audio File', album: parts.length > 1 ? parts[parts.length - 2] : 'Imported Storage',
-            duration: 'FILE', durSec: 0, format: `${ext} Direct`, isFile: true, fileUrl: url,
+            title: it.title || it.name.replace(/\.[^/.]+$/, '').replace(/^\s*\d{1,3}\s*[-._)]+\s*/, '').replace(/[._]+/g, ' ').trim() || it.name,
+            artist: it.artist || 'Local Audio File', album: it.album || (parts.length > 1 ? parts[parts.length - 2] : 'Imported Storage'),
+            albumArtist: it.albumArtist || '', genre: it.genre || '', date: it.date || '',
+            duration: 'FILE', durSec: Math.max(0, Math.round((Number(it.durationMs) || 0) / 1000)), format: `${ext} Direct`, isFile: true, fileUrl: url,
             fileName: it.name, fileSize: it.size, nativeUri: identity, mimeType: `audio/${ext.toLowerCase()}`, _embeddedLyrics: '', _nativeSaf: true, _lrcPath: baseOf(it.path)
           };
           track.artworkKey = getTrackArtworkKey(track);
@@ -367,6 +368,11 @@
         }
         if (fresh.length) { state.songs.unshift(...fresh); state.isScanned = true; state.librarySubTab = 'songs'; }
         if (fresh.length || relinked) { renderApp(); showToast(`โฟลเดอร์เพลง: เพิ่ม ${fresh.length} • เชื่อมใหม่ ${relinked} รายการ`); }
+        // Start embedded-art / external-art lookup as soon as native tracks enter the library;
+        // lookupTrackArtwork first checks the SAF file's embedded cover before any network lookup.
+        if (fresh.length && typeof lookupTrackArtwork === 'function') {
+          fresh.slice(0, 80).forEach(track => { if (!getTrackArtwork(track)) lookupTrackArtwork(track); });
+        }
         // lyrics: .lrc next to the song (same folder + base name), read through the same server
         for (let i = 0; i < fresh.length; i++) {
           const lrc = lrcs.get(fresh[i]._lrcPath);
