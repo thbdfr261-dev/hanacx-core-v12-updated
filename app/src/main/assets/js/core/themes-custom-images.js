@@ -220,6 +220,21 @@
             }
             if (getTrackArtwork(track) || artworkLookupPending.has(id) || artworkLookupFailed.has(id)) return;
 
+            // Android SAF tracks may have embedded artwork even when the filename / tags have no web match.
+            if (track._nativeSaf && track.nativeUri && window.HanacNative && typeof window.HanacNative.trackArtwork === 'function') {
+                try {
+                    const embedded = window.HanacNative.trackArtwork(track.nativeUri);
+                    if (embedded && /^data:image\\/(?:jpeg|png|webp);base64,/i.test(embedded)) {
+                        track.artworkUrl = embedded;
+                        state.customCovers[id] = embedded;
+                        if (state.persistedArtworkByTrackKey) state.persistedArtworkByTrackKey[stableKey] = embedded;
+                        await window.AURA_MEDIA_DB?.put('images', `coverMeta_${encodeURIComponent(stableKey)}`, await (await fetch(embedded)).blob());
+                        refreshActiveArtwork(id);
+                        return;
+                    }
+                } catch (_) {}
+            }
+
             const clean = v => String(v || '')
                 .replace(/\.[a-z0-9]{2,5}$/i, '')
                 .replace(/^\s*\d{1,3}\s*[-._)]+\s*/, '')
