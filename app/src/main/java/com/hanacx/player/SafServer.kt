@@ -75,14 +75,15 @@ object SafServer {
         var afd: android.content.res.AssetFileDescriptor? = null
         var input: InputStream? = null
         try {
-            afd = ctx.contentResolver.openAssetFileDescriptor(uri, "r")
+            val descriptor = ctx.contentResolver.openAssetFileDescriptor(uri, "r")
                 ?: return status(404, "not found")
-            val total = if (afd.length >= 0) afd.length else size
+            afd = descriptor
+            val total = if (descriptor.length >= 0) descriptor.length else size
             val range = req.requestHeaders.entries.firstOrNull { it.key.equals("Range", ignoreCase = true) }?.value
 
             // Empty files are valid resources. A Range request against one is unsatisfiable.
             if (total == 0L) {
-                afd.close(); afd = null
+                descriptor.close(); afd = null
                 return if (range == null) status(
                     200, "OK", mapOf("Content-Length" to "0", "Accept-Ranges" to "bytes")
                 ) else rangeError(total)
@@ -92,33 +93,33 @@ object SafServer {
             var end = if (total >= 0) total - 1 else Long.MAX_VALUE
             var partial = false
             if (range != null) {
-                if (total < 0) { afd.close(); afd = null; return rangeError(total) }
+                if (total < 0) { descriptor.close(); afd = null; return rangeError(total) }
                 val match = Regex("^bytes=(\\d*)-(\\d*)$").matchEntire(range.trim())
-                    ?: run { afd.close(); afd = null; return rangeError(total) }
+                    ?: run { descriptor.close(); afd = null; return rangeError(total) }
                 val first = match.groupValues[1]
                 val last = match.groupValues[2]
-                if (first.isEmpty() && last.isEmpty()) { afd.close(); afd = null; return rangeError(total) }
+                if (first.isEmpty() && last.isEmpty()) { descriptor.close(); afd = null; return rangeError(total) }
 
                 if (first.isEmpty()) {
                     val suffix = last.toLongOrNull()
-                    if (suffix == null || suffix <= 0L) { afd.close(); afd = null; return rangeError(total) }
+                    if (suffix == null || suffix <= 0L) { descriptor.close(); afd = null; return rangeError(total) }
                     start = maxOf(0L, total - suffix)
                 } else {
-                    start = first.toLongOrNull() ?: run { afd.close(); afd = null; return rangeError(total) }
+                    start = first.toLongOrNull() ?: run { descriptor.close(); afd = null; return rangeError(total) }
                     if (last.isNotEmpty()) {
-                        val requestedEnd = last.toLongOrNull() ?: run { afd.close(); afd = null; return rangeError(total) }
-                        if (requestedEnd < start) { afd.close(); afd = null; return rangeError(total) }
+                        val requestedEnd = last.toLongOrNull() ?: run { descriptor.close(); afd = null; return rangeError(total) }
+                        if (requestedEnd < start) { descriptor.close(); afd = null; return rangeError(total) }
                         end = minOf(end, requestedEnd)
                     }
                 }
-                if (start >= total || start > end) { afd.close(); afd = null; return rangeError(total) }
+                if (start >= total || start > end) { descriptor.close(); afd = null; return rangeError(total) }
                 partial = true
             }
 
-            input = afd.createInputStream()
+            input = descriptor.createInputStream()
             if (start > 0 && !skipFully(input, start)) {
                 input.close(); input = null
-                afd.close(); afd = null
+                descriptor.close(); afd = null
                 return rangeError(total)
             }
 
