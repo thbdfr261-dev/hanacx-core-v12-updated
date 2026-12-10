@@ -62,6 +62,7 @@
     removeFolder: function (uri) { if (typeof B.removeFolder === 'function') B.removeFolder(uri); },
     /** -> [{name,size,path,mtime}] (audio + .lrc) from the last scan; play with playByName(name,size). */
     library: function () { try { return JSON.parse(B.libraryJson()); } catch (e) { return []; } },
+    trackArtwork: function (nativeUri) { try { return typeof B.trackArtwork === 'function' ? String(B.trackArtwork(nativeUri) || '') : ''; } catch (_) { return ''; } },
     _onLibrary: function (n) { if (typeof H.onLibrary === 'function') { try { H.onLibrary(n); } catch (e) {} } },
     pause: function () { B.pause(); },
     resume: function () { B.resume(); },
