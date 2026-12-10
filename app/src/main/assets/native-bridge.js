@@ -19,10 +19,10 @@
     /** Same, for a file known only by name+size (library tracks). */
     playByName: function (name, size, opts) {
       opts = opts || {};
-      return !!B.playPicked(name, size, opts.startMs || 0, opts.title || name, opts.artist || '', !!opts.bitPerfect);
+      return !!B.playPicked(name, size, opts.nativeUri || '', opts.startMs || 0, opts.title || name, opts.artist || '', !!opts.bitPerfect);
     },
     /** True when the system chooser handed this file to the app, i.e. native can open it. */
-    canPlay: function (name, size) { return typeof B.canPlay === 'function' && !!B.canPlay(name, size); },
+    canPlay: function (name, size, nativeUri) { return typeof B.canPlay === 'function' && !!B.canPlay(name, size, nativeUri || ''); },
     /** Software volume 0..1. Returns false when not applied (bit-perfect: use the system / DAC volume). */
     setVolume: function (v) { return typeof B.setVolume === 'function' && !!B.setVolume(+v); },
     /** System media volume 0..1 (what bit-perfect obeys; the samples stay untouched). Returns false when unavailable. */
@@ -41,7 +41,7 @@
     /** 0 TPDF, 1 light noise shaping, 2 deep noise shaping (16/24-bit output only). */
     setDither: function (m) { if (typeof B.setDither === 'function') B.setDither(m | 0); },
     /** Gapless (bridge v3): queue the next picked file so it continues with no gap (same rate/channels; otherwise the page advances as usual). */
-    preloadNext: function (name, size, opts) { opts = opts || {}; return typeof B.preloadNext === 'function' && !!B.preloadNext(name, size, opts.title || name, opts.artist || ''); },
+    preloadNext: function (name, size, opts) { opts = opts || {}; return typeof B.preloadNext === 'function' && !!B.preloadNext(name, size, opts.nativeUri || '', opts.title || name, opts.artist || ''); },
     clearNext: function () { if (typeof B.clearNext === 'function') B.clearNext(); },
     /** Native crossfade (bridge v4): length in ms, 0 = off. Applies to the hop to the file queued with preloadNext (same rate/channels; otherwise the page advances as usual). -> true when the shell supports it. */
     setCrossfade: function (ms) { if (typeof B.setCrossfade !== 'function') return false; B.setCrossfade(Math.max(0, Math.min(12000, ms | 0))); return true; },
