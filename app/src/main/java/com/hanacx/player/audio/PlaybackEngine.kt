@@ -157,20 +157,24 @@ object PlaybackEngine {
         val p = player ?: return true
         p.halt()
         NativeEngine.nSetPaused(true)
-        try { p.join(1500) } catch (_: InterruptedException) {
-            Thread.currentThread().interrupt()
-            lastError = "decoder shutdown interrupted; native engine retained"
-            playing = false
-            changed()
-            return false
-        }
+        var interrupted = false
+        try { p.join(1500) } catch (_: InterruptedException) { interrupted = true }
+
         if (p.isAlive) {
-            lastError = "decoder shutdown timed out; waiting before releasing native engine"
+            lastError = if (interrupted) {
+                "decoder shutdown interrupted; waiting before releasing native engine"
+            } else {
+                "decoder shutdown timed out; waiting before releasing native engine"
+            }
             playing = false
             changed()
             if (shutdownWaiter?.isAlive != true) {
                 shutdownWaiter = Thread({
-                    try { p.join() } catch (_: InterruptedException) { Thread.currentThread().interrupt(); return@Thread }
+                    try { p.join() } catch (_: InterruptedException) {
+                        // Keep the Engine pinned if cleanup itself is interrupted; a later stop can retry.
+                        Thread.currentThread().interrupt()
+                        return@Thread
+                    }
                     synchronized(this@PlaybackEngine) {
                         if (player === p) {
                             player = null
@@ -186,9 +190,11 @@ object PlaybackEngine {
                     }
                 }, "hanacx-decoder-shutdown").apply { isDaemon = true; start() }
             }
+            if (interrupted) Thread.currentThread().interrupt()
             return false
         }
         player = null
+        if (interrupted) Thread.currentThread().interrupt()
         return true
     }
 
