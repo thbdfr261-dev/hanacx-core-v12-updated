@@ -33,6 +33,7 @@ Remaining: test slow MediaExtractor/MediaCodec shutdown, repeated start/stop, ga
 - Callback scratch memory is allocated before stream start; oversized callbacks are processed in bounded chunks. No vector resize occurs on the real-time callback.
 - Zero-fill fallback respects float32, int16 or int32 output width.
 - Fake Oboe exposes frames-per-burst for host builds.
+- ResamplingWriter publishes pending output through an atomic frame-count snapshot. The decoder remains the sole owner of mutable resampler buffers; status readers do not inspect producer-owned `pendN_` / `pendOff_` directly. The snapshot is reset when a ring flush invalidates pending output.
 - SAF Range parsing validates numbers/ranges, returns 416 for invalid ranges, handles empty files, and skips through streams rather than assuming FileChannel seeking works.
 - Folder tracks are keyed by exact content URI; an explicit URI selector never falls back to a different file.
 
