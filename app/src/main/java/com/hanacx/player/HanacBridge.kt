@@ -36,15 +36,15 @@ class HanacBridge(private val ctx: Context, private val host: Host) {
     }
 
     /** Native path: decode + Oboe. Returns false when the file was not picked through the chooser (unknown Uri). */
-    @JavascriptInterface fun playPicked(fileName: String, size: Long, startMs: Long, title: String?, artist: String?, bitPerfect: Boolean): Boolean {
-        val uri = PickedFiles.find(fileName, size) ?: return false
+    @JavascriptInterface fun playPicked(fileName: String, size: Long, nativeUri: String?, startMs: Long, title: String?, artist: String?, bitPerfect: Boolean): Boolean {
+        val uri = PickedFiles.find(fileName, size, nativeUri) ?: return false
         if (!PlaybackEngine.playNative(uri, startMs, title ?: fileName, artist, bitPerfect)) return false
         startService()
         return true
     }
 
     /** True when this file was picked through the chooser, i.e. native can play it (lets the page decide before it stops anything). */
-    @JavascriptInterface fun canPlay(fileName: String, size: Long): Boolean = PickedFiles.find(fileName, size) != null
+    @JavascriptInterface fun canPlay(fileName: String, size: Long, nativeUri: String?): Boolean = PickedFiles.find(fileName, size, nativeUri) != null
     /** Software volume 0..1 for native playback. False = not applied (bit-perfect: use the system / DAC volume). */
     @JavascriptInterface fun setVolume(v: Double): Boolean = PlaybackEngine.setVolume(v.toFloat())
     /** System media volume 0..1: the way to change the level in bit-perfect mode without touching the samples. */
@@ -71,8 +71,8 @@ class HanacBridge(private val ctx: Context, private val host: Host) {
     @JavascriptInterface fun setDither(mode: Int) { try { NativeEngine.nSetDither(mode) } catch (_: Throwable) {} }
 
     /** Queue the next picked file for gapless playback (native only). False when the file is unknown to the chooser. */
-    @JavascriptInterface fun preloadNext(fileName: String, size: Long, title: String?, artist: String?): Boolean {
-        val uri = PickedFiles.find(fileName, size) ?: return false
+    @JavascriptInterface fun preloadNext(fileName: String, size: Long, nativeUri: String?, title: String?, artist: String?): Boolean {
+        val uri = PickedFiles.find(fileName, size, nativeUri) ?: return false
         PlaybackEngine.preloadNextNative(uri, title ?: fileName, artist)
         return true
     }
