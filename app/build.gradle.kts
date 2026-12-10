@@ -88,7 +88,7 @@ val verifyWebAssets by tasks.registering {
         val htmlFile = File(webAssetsDir, "index.html")
         check(htmlFile.isFile) { "Missing WebView entry point: ${htmlFile.path}" }
         val html = htmlFile.readText()
-        val referencePattern = Regex("""(?:src|href)\\s*=\\s*["']([^"']+)["']""")
+        val referencePattern = Regex("""(?:src|href)\s*=\s*["']([^"']+)["']""")
         val references = referencePattern.findAll(html)
             .map { it.groupValues[1].trim() }
             .filterNot {
@@ -101,8 +101,8 @@ val verifyWebAssets by tasks.registering {
             .distinct()
         val missing = references.filterNot { File(webAssetsDir, it).isFile }
         check(missing.isEmpty()) {
-            "HANAC-X WebView assets are missing (these references would become 404s):\\n" +
-                missing.joinToString("\\n") { " - $it" }
+            "HANAC-X WebView assets are missing (these references would become 404s):\n" +
+                missing.joinToString("\n") { " - $it" }
         }
     }
 }
