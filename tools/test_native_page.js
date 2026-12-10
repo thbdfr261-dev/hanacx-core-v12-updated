@@ -11,8 +11,8 @@ const mockBridge = () => {
   const log = (n, ...a) => M.calls.push([n, ...a]);
   window.HanacBridge = {
     version: () => 2, dacInfo: () => '{"found":false}', nowPlaying: (...a) => log('nowPlaying', ...a),
-    canPlay: (n, s) => { log('canPlay', n, s); return M.canPlay && /^t\d\.flac$/.test(n); },
-    playPicked: (n, s, start, t, a, bp) => { log('playPicked', n, s, start, bp); M.pos = start; M.t0 = performance.now(); M.playing = true; M.ended = false; M.lost = false; M.err = ''; return true; },
+    canPlay: (n, s, nativeUri) => { log('canPlay', n, s, nativeUri || ''); return M.canPlay && /^t\d\.flac$/.test(n); },
+    playPicked: (n, s, nativeUri, start, t, a, bp) => { log('playPicked', n, s, nativeUri || '', start, bp); M.pos = start; M.t0 = performance.now(); M.playing = true; M.ended = false; M.lost = false; M.err = ''; return true; },
     pause: () => { M.pos = cur(); M.playing = false; log('pause'); }, resume: () => { M.t0 = performance.now(); M.playing = true; M.lost = false; log('resume'); },
     seek: ms => { M.pos = ms; M.t0 = performance.now(); M.ended = false; log('seek', ms); }, stopNative: () => { M.playing = false; log('stopNative'); }, endSession: () => log('endSession'),
     setDsp: j => { M.dsp = JSON.parse(j); log('setDsp'); return true; }, setDither: m => { M.dither = m; log('setDither', m); }, setVolume: v => { M.vol = v; log('setVolume', v); return true; }, setSystemVolume: v => { M.sysVol = v; log('setSystemVolume', v); return true; }, getSystemVolume: () => M.sysVol,
@@ -48,7 +48,7 @@ const mockBridge = () => {
   await ev(() => { window.__mock.calls.length = 0; });
   await ev(i => playTrackByIndex(i), idx0 + 1); await p.waitForTimeout(500);
   let pp = await calls('playPicked'); if (process.env.DBG) console.log(JSON.stringify(await ev(() => window.__mock.calls)));
-  ok(pp.length === 1 && pp[0][1] === 't1.flac' && pp[0][2] === 101 && pp[0][3] === 0, 'playTrackByIndex -> playPicked(name, size, start 0)');
+  ok(pp.length === 1 && pp[0][1] === 't1.flac' && pp[0][2] === 101 && pp[0][3] === '' && pp[0][4] === 0, 'playTrackByIndex -> playPicked(name, size, SAF selector, start 0)');
   ok(await ev(() => hxAudio.audioEl.paused === false && state.isPlaying === true && hxAudio.nativeActive === true), 'facade: playing, state.isPlaying, nativeActive');
   ok(await ev(() => Math.abs(hxAudio.audioEl.duration - 200) < 0.01), 'facade: duration comes from native (200 s)');
   const c1 = await ev(() => hxAudio.audioEl.currentTime); await p.waitForTimeout(600); const c2 = await ev(() => hxAudio.audioEl.currentTime);
@@ -66,6 +66,10 @@ const mockBridge = () => {
   await ev(() => { hxAudio.audioEl.currentTime = 90; }); await p.waitForTimeout(100);
   const sk = await calls('seek');
   ok(sk.length === 1 && sk[0][1] === 90000 && Math.abs(await ev(() => hxAudio.audioEl.currentTime) - 90) < 1, 'seek via currentTime -> native seek(90000)');
+  // A system MediaSession seek in WEB mode must come back to the current HTML media element.
+  await ev(() => { updateDspParam('nativeOboeBackendRequested', false); window.HanacNative._cmd('seek', 35000); });
+  await p.waitForTimeout(100);
+  ok(await ev(() => Math.abs(hxAudio.audioEl.currentTime - 35) < 1), 'notification seek command updates the active Web media element in milliseconds');
 
   // 4) outside pause (notification button) is mirrored into the page
   await ev(() => { const M = window.__mock; M.pos = M.pos + (performance.now() - M.t0); M.playing = false; }); await p.waitForTimeout(600);
