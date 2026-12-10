@@ -26,7 +26,14 @@ int main() {
             std::vector<float> z(1024 * 2, 0.0f); for (int k = 0; k < 4; ++k) { size_t off = 0; while (off < 1024) { const size_t c = w.write(z.data() + 2 * off, 1024 - off); off += c; if (!c) std::this_thread::yield(); } }
             done = true; });
         std::thread cons([&] { std::vector<float> b(2 * 300);
-            while (true) { const size_t n = ring.read(b.data(), 300); got.insert(got.end(), b.begin(), b.begin() + 2 * n); if (!n) { if (done && ring.readAvailable() == 0) break; std::this_thread::yield(); } } });
+            while (true) {
+                const size_t pending = w.pendingDstFrames(); // concurrent status read must not race producer-owned SRC buffers
+                if (pending > 8192) { ++fails; break; }
+                const size_t n = ring.read(b.data(), 300);
+                got.insert(got.end(), b.begin(), b.begin() + 2 * n);
+                if (!n) { if (done && ring.readAvailable() == 0) break; std::this_thread::yield(); }
+            }
+        });
         prod.join(); cons.join();
         double err = 0, sig = 0, errR = 0; size_t n = 0;
         for (size_t k = 20000; k < 48000 * 3 - 2000; ++k) { const double ref = 0.5 * std::sin(2 * kPi * 1000.0 * (double)k / 48000.0);
@@ -47,7 +54,19 @@ int main() {
         const size_t n = ring.read(out.data(), 2048);
         CHECK(total > 0 && n > 500 && std::fabs(out[n - 1] + 0.4f) < 1e-3f, "after flush: only new data (DC -0.4 reached, no +0.9 left)");
     }
-    // 3) 1:1 and bad arguments
+    // 3) Pending-frame status is a cross-thread snapshot and is reset when a ring flush invalidates pending output.
+    {
+        SpscRing ring; ring.allocate(1024, 1); ResamplingWriter w; CHECK(w.prepare(48000, 96000, 1, &ring), "prepare pending-status writer");
+        std::vector<float> in(1024, 0.25f);
+        CHECK(w.write(in.data(), in.size()) == in.size(), "producer accepts input while output ring fills");
+        CHECK(w.pendingDstFrames() > 0 && w.pendingDstFrames() <= 4096, "pending SRC output is visible through the bounded status snapshot");
+        ring.requestFlush();
+        CHECK(w.write(in.data(), 1) == 0, "flush pending blocks additional SRC writes");
+        ring.serviceFlush();
+        CHECK(w.drainPending() && w.pendingDstFrames() == 0, "serviced flush clears the cross-thread pending-frame snapshot");
+    }
+
+    // 4) 1:1 and bad arguments
     { SpscRing ring; ring.allocate(1024, 2); ResamplingWriter w; CHECK(!w.prepare(0, 48000, 2, &ring) && !w.prepare(44100, 48000, 2, nullptr), "bad args rejected"); }
     std::printf(fails ? "\n%d FAILED\n" : "\nALL PASSED\n", fails);
     return fails ? 1 : 0;
