@@ -42,7 +42,11 @@ object PlaybackEngine {
     private var lostSeen = false      // output device vanished (USB DAC unplugged...): paused, waiting for the user to resume
     private var lostPosMs = 0L
     private var srcBits = 0; private var decodeBits = 0; private var lossless = false; private var srcChannels = 2
-    private var nextTitle = ""; private var nextArtist = ""
+    private data class QueuedTrack(val uri: Uri, val title: String, val artist: String)
+    private data class TrackFormat(val uri: Uri, val srcBits: Int, val decodeBits: Int, val lossless: Boolean, val channels: Int)
+    @Volatile private var queuedTrack: QueuedTrack? = null
+    private var queuedFormat: TrackFormat? = null
+    private var shutdownWaiter: Thread? = null
     @Volatile private var gaplessCount = 0
     @Volatile private var xfadeMs = 0       // native crossfade length (0 = off), set by the page via HanacBridge.setCrossfade
     private var depthTruncated = false// decoder handed us fewer bits than the file has -> never call that bit-perfect
@@ -60,26 +64,35 @@ object PlaybackEngine {
 
     // ---- NATIVE path ----------------------------------------------------------------------------------------------
     @Synchronized fun playNative(uri: Uri, startMs: Long, t: String?, a: String?, bitPerfect: Boolean) {
-        stopPlayerLocked()
-        web?.cmd("pause")                              // silence the Web Audio path so two engines never play together
+        if (!stopPlayerLocked()) return false
+        // native-ui.js silences the real media element synchronously after this bridge call returns.
+        // Posting a second pause back into WebView can arrive after the native facade is active and pause Oboe itself.
         mode = Mode.NATIVE; playing = true; endedSent = false; lastError = ""; durationMs = 0
-        currentUri = uri; gaplessCount = 0; nextTitle = ""; nextArtist = ""; lostSeen = false; srcBits = 0; decodeBits = 0; depthTruncated = false
+        currentUri = uri; gaplessCount = 0; queuedTrack = null; queuedFormat = null; lostSeen = false; srcBits = 0; decodeBits = 0; depthTruncated = false
         wantBitPerfect = bitPerfect
         title = t?.takeIf { it.isNotBlank() } ?: "HANAC-X"; artist = a ?: ""
         val p = NativeTrackPlayer(app, uri, startMs, object : NativeTrackPlayer.Host {
-            override fun onFormat(srcBits: Int, decodeBits: Int, lossless: Boolean, channels: Int) {
-                this@PlaybackEngine.srcBits = srcBits; this@PlaybackEngine.decodeBits = decodeBits
-                this@PlaybackEngine.lossless = lossless; srcChannels = channels
-                depthTruncated = srcBits > 0 && srcBits > decodeBits      // e.g. 24-bit FLAC that the codec returned as 16-bit PCM
+            override fun onFormat(srcBits: Int, decodeBits: Int, lossless: Boolean, channels: Int, queued: Boolean, uri: Uri) {
+                val format = TrackFormat(uri, srcBits, decodeBits, lossless, channels)
+                if (queued) {
+                    queuedFormat = format // look-ahead metadata is not published until its audio becomes audible
+                } else {
+                    applyFormat(format)
+                }
             }
             override fun openOutput(rate: Int, channels: Int) = this@PlaybackEngine.openOutput(rate, channels)
             override fun onDuration(ms: Long) { durationMs = ms }
             override fun onError(msg: String) { lastError = msg; playing = false; changed() }
             override fun crossfadeMs() = xfadeMs
-            override fun onGaplessTrackStarted(uri: Uri, ms: Long) {          // decoder thread: no lock taken here (playNative joins this thread)
+            override fun onGaplessTrackStarted(uri: Uri, ms: Long) {          // called only when the queued track becomes audible
                 currentUri = uri; durationMs = ms
-                if (nextTitle.isNotBlank()) title = nextTitle
-                artist = nextArtist
+                queuedFormat?.takeIf { it.uri == uri }?.let { applyFormat(it) }
+                queuedFormat = null
+                queuedTrack?.takeIf { it.uri == uri }?.let {
+                    title = it.title.ifBlank { title }
+                    artist = it.artist
+                    queuedTrack = null
+                }
                 gaplessCount++; changed()
             }
         })
@@ -87,6 +100,7 @@ object PlaybackEngine {
         p.start()
         schedulePoll()
         changed()
+        return true
     }
 
     /** Called on the decoder thread (the only producer), so replacing the engine here cannot race nWrite. */
@@ -125,9 +139,53 @@ object PlaybackEngine {
         routedDac = null; bitPerfectActive = false
     }
 
-    private fun stopPlayerLocked() {
-        player?.let { it.halt(); try { it.join(1500) } catch (_: InterruptedException) {} }
+    private fun applyFormat(format: TrackFormat) {
+        srcBits = format.srcBits; decodeBits = format.decodeBits
+        lossless = format.lossless; srcChannels = format.channels
+        depthTruncated = format.srcBits > 0 && format.srcBits > format.decodeBits
+    }
+
+    /**
+     * Never close or replace the JNI engine while the decoder thread may still be inside a producer call.
+     * The bounded wait keeps MediaSession/UI callbacks responsive; a waiter owns final cleanup on timeout.
+     */
+    private fun stopPlayerLocked(): Boolean {
+        val p = player ?: return true
+        p.halt()
+        NativeEngine.nSetPaused(true)
+        try { p.join(1500) } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            lastError = "decoder shutdown interrupted; native engine retained"
+            playing = false
+            changed()
+            return false
+        }
+        if (p.isAlive) {
+            lastError = "decoder shutdown timed out; waiting before releasing native engine"
+            playing = false
+            changed()
+            if (shutdownWaiter?.isAlive != true) {
+                shutdownWaiter = Thread({
+                    try { p.join() } catch (_: InterruptedException) { Thread.currentThread().interrupt(); return@Thread }
+                    synchronized(this@PlaybackEngine) {
+                        if (player === p) {
+                            player = null
+                            NativeEngine.nClose()
+                            openKey = ""
+                            releaseRouting()
+                            queuedTrack = null
+                            queuedFormat = null
+                            mode = Mode.IDLE
+                            playing = false
+                            changed()
+                        }
+                    }
+                }, "hanacx-decoder-shutdown").apply { isDaemon = true; start() }
+            }
+            return false
+        }
         player = null
+        return true
     }
 
     @Synchronized fun pauseNative() { if (mode != Mode.NATIVE) return; playing = false; NativeEngine.nSetPaused(true); changed() }
@@ -143,7 +201,7 @@ object PlaybackEngine {
     @Synchronized fun preloadNextNative(uri: Uri?, t: String?, a: String?) {
         val p = player
         if (mode != Mode.NATIVE || p == null || p.eos) return
-        nextTitle = t ?: ""; nextArtist = a ?: ""
+        queuedTrack = uri?.let { QueuedTrack(it, t ?: "", a ?: "") }
         p.queueNext(uri)
     }
     /** Crossfade length in ms for the hop to the queued next file (same rate/channels as the current one; 0 = off). Takes effect at the next capture. */
@@ -171,7 +229,9 @@ object PlaybackEngine {
     /** Ends a native session (decoder + stream + routing). Keeps WEB state untouched. */
     @Synchronized fun stopNative() {
         if (mode != Mode.NATIVE) return
-        stopPlayerLocked(); NativeEngine.nClose(); openKey = ""; releaseRouting()
+        if (!stopPlayerLocked()) return
+        NativeEngine.nClose(); openKey = ""; releaseRouting()
+        queuedTrack = null; queuedFormat = null
         mode = Mode.IDLE; playing = false; changed()
     }
 
