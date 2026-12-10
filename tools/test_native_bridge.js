@@ -12,7 +12,11 @@ const main = makeEl();
 const ctx = { console, setInterval: () => 1, clearInterval() {},
   HTMLMediaElement: { prototype: { play() { this.paused = false; this.fire('play'); return Promise.resolve(); } } },
   HanacBridge: { version: () => 5, libraryJson: () => '[]', nowPlaying: (t, a, p) => calls.push([t, a, p]), dacInfo: () => '{"found":false}', status: () => '{}',
-                 playPicked: (n, s) => n === 'a.flac' && s === 5, setCrossfade: ms => calls.push(['xf', ms]), pause() {}, resume() {}, seek() {}, stopNative() {}, endSession() {} },
+                 playPicked: (n, s, uri, start, title, artist, bp) => { calls.push(['playPicked', n, s, uri, start, title, artist, bp]); return n === 'a.flac' && s === 5; },
+                 canPlay: (n, s, uri) => { calls.push(['canPlay', n, s, uri]); return n === 'a.flac' && s === 5; },
+                 preloadNext: (n, s, uri, title, artist) => { calls.push(['preloadNext', n, s, uri, title, artist]); return true; },
+                 trackArtwork: uri => uri === 'content://track/1' ? 'data:image/jpeg;base64,AA==' : '',
+                 setCrossfade: ms => calls.push(['xf', ms]), pause() {}, resume() {}, seek() {}, stopNative() {}, endSession() {} },
   hxAudio: { audioEl: main }, state: { songs: [{ title: 'T1', artist: 'A1' }, { title: 'T2', artist: 'A2' }], activeTrackIndex: 0 },
   nextTrack: () => calls.push('next'), importNativeLibrary: tracks => calls.push(['library-refresh', tracks]) };
 ctx.window = ctx; vm.createContext(ctx);
@@ -36,6 +40,14 @@ ok(calls[calls.length - 1][2] === false, 'all decks paused -> paused');
 H._cmd('next'); ok(calls[calls.length - 1] === 'next', '_cmd(next) calls page nextTrack');
 let ended = 0; H.onEnded = () => ended++; H._cmd('ended'); ok(ended === 1, '_cmd(ended) -> onEnded');
 ok(H.playFile({ name: 'a.flac', size: 5 }) === true && H.playFile({ name: 'b', size: 1 }) === false, 'playFile maps to playPicked');
+ok(H.playByName('a.flac', 5, { nativeUri: 'content://track/1', startMs: 1250 }) === true &&
+   calls.some(x => x[0] === 'playPicked' && x[3] === 'content://track/1' && x[4] === 1250), 'nativeUri selector and start position are forwarded to Kotlin');
+ok(H.canPlay('a.flac', 5, 'content://track/1') && calls.some(x => x[0] === 'canPlay' && x[3] === 'content://track/1'), 'canPlay checks the exact SAF URI when supplied');
+ok(H.preloadNext('a.flac', 5, { nativeUri: 'content://track/1', title: 'Title' }) &&
+   calls.some(x => x[0] === 'preloadNext' && x[3] === 'content://track/1'), 'gapless preload forwards the same SAF URI selector');
+ok(H.trackArtwork('content://track/1').startsWith('data:image/jpeg'), 'embedded artwork bridge returns the Android artwork data URI');
+H._cmd('seek', 35000);
+ok(main.currentTime === 35, '_cmd(seek, ms) routes notification seek to the active Web audio element');
 ok(H.setCrossfade(99999) === true && calls[calls.length - 1][1] === 12000 && H.setCrossfade(-5) && calls[calls.length - 1][1] === 0, 'setCrossfade clamps to 0..12000 ms');
 H.onLibrary(-2);
 ok(calls[calls.length - 1][0] === 'library-refresh' && Array.isArray(calls[calls.length - 1][1]), 'folder removal (-2) refreshes the native library');
