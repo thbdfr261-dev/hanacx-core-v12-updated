@@ -278,7 +278,11 @@
 
   // ---- the <audio> facade ---------------------------------------------------------------------------------------------------------
   function attach(e) {
-    if (!e || e.__hxNativeUi) return false; e.__hxNativeUi = 1; el = e;
+    if (!e) return false;
+    // A second deck can become active after the first element has already been wrapped.
+    // Re-select an already wrapped element instead of leaving the facade bound to the old deck.
+    if (e.__hxNativeUi) { el = e; return true; }
+    e.__hxNativeUi = 1; el = e;
     e.addEventListener('pause', function (ev) { if (ev.__hxn) return; if (S.swallow > 0) { S.swallow--; ev.stopImmediatePropagation(); } }, true);
     function def(name, get, set) { Object.defineProperty(e, name, { configurable: true, get: get, set: set }); }
     def('src', function () { return S.active ? S.url : P.src.get.call(e); }, function (v) {
@@ -334,6 +338,7 @@
     }
     return !!el;
   }
+  root.hxNativeAttachEl = function (mediaElement) { return attach(mediaElement); };
   var tries = 0, iv = root.setInterval(function () { if (init() || ++tries > 120) root.clearInterval(iv); }, 500); init();
 
   // ---- settings ---------------------------------------------------------------------------------------------------------------------
