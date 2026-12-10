@@ -285,34 +285,37 @@
     e.__hxNativeUi = 1; el = e;
     e.addEventListener('pause', function (ev) { if (ev.__hxn) return; if (S.swallow > 0) { S.swallow--; ev.stopImmediatePropagation(); } }, true);
     function def(name, get, set) { Object.defineProperty(e, name, { configurable: true, get: get, set: set }); }
-    def('src', function () { return S.active ? S.url : P.src.get.call(e); }, function (v) {
-      if (S.active && S.adoptUrl && S.adoptUrl === String(v)) {         // the page moved to the track native is already playing: no restart
+    function nativeElement() { return S.active && el === e; }
+    def('src', function () { return nativeElement() ? S.url : P.src.get.call(e); }, function (v) {
+      if (nativeElement() && S.adoptUrl && S.adoptUrl === String(v)) {         // page adopts the queued track already playing in Oboe
         var ta = trackFor(String(v)); var st0 = S.st || {};
         S.adoptUrl = ''; S.track = ta || S.track; S.url = String(v); S.ended = false; S.endedFired = false; S.paused = false;
         S.durMs = st0.durationMs || 0; S.posMs = st0.positionMs || 0; S.t0 = now(); S.seekAt = 0;
         emit('durationchange'); emit('loadedmetadata'); emit('play'); emit('playing'); return;
       }
-      var t = wanted() && v ? trackFor(String(v)) : null;
-      if (t && t.isFile && t.fileName && H.canPlay(t.fileName, t.fileSize, t.nativeUri || '') && startNative(t, String(v), 0)) return;
-      if (S.active) { stopNative(); S.ended = false; }
+      if (!S.active) {
+        var t = wanted() && v ? trackFor(String(v)) : null;
+        if (t && t.isFile && t.fileName && H.canPlay(t.fileName, t.fileSize, t.nativeUri || '') && startNative(t, String(v), 0)) return;
+      }
+      if (nativeElement()) { stopNative(); S.ended = false; }
       P.src.set.call(e, v);
     });
-    def('currentTime', function () { return S.active ? curMs() / 1000 : P.currentTime.get.call(e); }, function (v) {
-      if (!S.active) { P.currentTime.set.call(e, v); return; }
+    def('currentTime', function () { return nativeElement() ? curMs() / 1000 : P.currentTime.get.call(e); }, function (v) {
+      if (!nativeElement()) { P.currentTime.set.call(e, v); return; }
       var ms = Math.max(0, +v * 1000 || 0); if (S.durMs > 0) ms = Math.min(ms, S.durMs);
       S.posMs = ms; S.t0 = now(); S.seekAt = now(); S.ended = false; S.endedFired = false; safe(function () { H.seek(Math.round(ms)); });
     });
-    def('duration', function () { return S.active ? (S.durMs > 0 ? S.durMs / 1000 : NaN) : P.duration.get.call(e); });
-    def('paused', function () { return S.active ? S.paused : P.paused.get.call(e); });
-    def('ended', function () { return S.active ? S.ended : P.ended.get.call(e); });
-    def('playbackRate', function () { return S.active ? S.speedReq : P.playbackRate.get.call(e); }, function (v) {
+    def('duration', function () { return nativeElement() ? (S.durMs > 0 ? S.durMs / 1000 : NaN) : P.duration.get.call(e); });
+    def('paused', function () { return nativeElement() ? S.paused : P.paused.get.call(e); });
+    def('ended', function () { return nativeElement() ? S.ended : P.ended.get.call(e); });
+    def('playbackRate', function () { return nativeElement() ? S.speedReq : P.playbackRate.get.call(e); }, function (v) {
       var r = Math.min(2, Math.max(0.5, +v || 1));
-      if (S.active) applySpeed(r); else S.speedReq = r;
+      if (nativeElement()) applySpeed(r); else if (!S.active) S.speedReq = r;
       P.playbackRate.set.call(e, +v || 1);
     });
-    def('readyState', function () { return S.active ? 4 : P.readyState.get.call(e); });
+    def('readyState', function () { return nativeElement() ? 4 : P.readyState.get.call(e); });
     e.play = function () {
-      if (!S.active) return proto.play.apply(e, arguments);
+      if (!nativeElement()) return proto.play.apply(e, arguments);
       if (S.paused || S.ended) {
         S.posMs = curMs(); S.t0 = now(); S.paused = false;
         if (S.ended) { S.ended = false; S.endedFired = false; S.posMs = 0; S.seekAt = now(); H.seek(0); }
@@ -321,7 +324,7 @@
       return Promise.resolve();
     };
     e.pause = function () {
-      if (!S.active) return proto.pause.apply(e, arguments);
+      if (!nativeElement()) return proto.pause.apply(e, arguments);
       if (!S.paused) { S.posMs = curMs(); S.t0 = now(); S.paused = true; H.pause(); emit('pause'); }
     };
     return true;
