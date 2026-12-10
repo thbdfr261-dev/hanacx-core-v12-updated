@@ -56,7 +56,7 @@ public:
     bool drainPending() {
         if (!ring_) return true;
         const uint32_t e = ring_->flushEpoch();
-        if (e != epoch_) { epoch_ = e; pendOff_ = pendN_ = 0; rs_.reset(); tailLeft_ = -1; }
+        if (e != epoch_) { epoch_ = e; pendOff_ = pendN_ = 0; pendingDstFrames_.store(0, std::memory_order_relaxed); rs_.reset(); tailLeft_ = -1; }
         return drain();
     }
     // Source-rate frames still held in the pending buffer (for buffered-time reporting).
