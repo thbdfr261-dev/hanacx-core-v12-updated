@@ -69,14 +69,45 @@ dependencies {
     implementation("com.google.oboe:oboe:1.9.0")
 }
 
-// Offline web dependencies (Tailwind, Lucide, fonts) -> assets/vendor. Skipped when already present; -PskipVendor=true bypasses it.
-// index.html has NO CDN fallback (a remote script would run next to the HanacBridge), so a failed fetch fails the build instead of shipping an APK without Tailwind/Lucide.
+// Offline web dependencies (Tailwind Play build + Lucide) -> assets/vendor.
+// index.html has no CDN runtime fallback. A missing local asset fails the build before an APK with 404s can ship.
+val webAssetsDir = file("src/main/assets")
 val fetchVendor by tasks.registering(Exec::class) {
     val vendor = file("src/main/assets/vendor")
-    onlyIf { project.findProperty("skipVendor") != "true" && !(File(vendor, "tailwind-3.4.17.js").exists() && File(vendor, "lucide-0.454.0.min.js").exists() && File(vendor, "fonts.css").exists()) }
+    onlyIf {
+        project.findProperty("skipVendor") != "true" &&
+            !(File(vendor, "tailwind-3.4.17.js").isFile && File(vendor, "lucide-0.454.0.min.js").isFile)
+    }
     commandLine("python3", rootProject.file("tools/fetch_vendor.py").absolutePath)
 }
-tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(fetchVendor) }
+
+val verifyWebAssets by tasks.registering {
+    dependsOn(fetchVendor)
+    inputs.file(File(webAssetsDir, "index.html"))
+    doLast {
+        val htmlFile = File(webAssetsDir, "index.html")
+        check(htmlFile.isFile) { "Missing WebView entry point: ${htmlFile.path}" }
+        val html = htmlFile.readText()
+        val referencePattern = Regex("""(?:src|href)\\s*=\\s*["']([^"']+)["']""")
+        val references = referencePattern.findAll(html)
+            .map { it.groupValues[1].trim() }
+            .filterNot {
+                it.isBlank() || it.startsWith("#") || it.startsWith("//") ||
+                    it.startsWith("http://", true) || it.startsWith("https://", true) ||
+                    it.startsWith("data:", true) || it.startsWith("javascript:", true)
+            }
+            .map { it.substringBefore('?').substringBefore('#').removePrefix("/") }
+            .filter { it.isNotBlank() }
+            .distinct()
+        val missing = references.filterNot { File(webAssetsDir, it).isFile }
+        check(missing.isEmpty()) {
+            "HANAC-X WebView assets are missing (these references would become 404s):\\n" +
+                missing.joinToString("\\n") { " - $it" }
+        }
+    }
+}
+
+tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(verifyWebAssets) }
 
 // Builds <build>/rust/<abi>/libhanacx_rs.a for every ABI in abiFilters (tools/build_rust_android.sh) before CMake links it into libhanacx_jni.so.
 val buildRust by tasks.registering(Exec::class) {
