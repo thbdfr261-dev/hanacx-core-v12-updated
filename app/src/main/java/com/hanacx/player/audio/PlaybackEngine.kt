@@ -17,7 +17,7 @@ object PlaybackEngine {
     enum class Mode { IDLE, WEB, NATIVE }
 
     /** Implemented by MainActivity: runs a transport command inside the page ("play","pause","next","prev","ended"). */
-    interface WebControl { fun cmd(name: String) }
+    interface WebControl { fun cmd(name: String); fun seek(ms: Long) }
 
     @Volatile var web: WebControl? = null
     @Volatile var mode = Mode.IDLE; private set
@@ -224,7 +224,8 @@ object PlaybackEngine {
         val am = audioManager(); val max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
         if (max > 0) am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC).toFloat() / max else -1f
     } catch (_: Throwable) { -1f }
-    @Synchronized fun seekNative(ms: Long) { if (mode == Mode.NATIVE) { endedSent = false; player?.seek(ms); if (playing) schedulePoll() } }   // a seek after the end re-arms the end detection
+    @Synchronized fun seekNative(ms: Long) { if (mode == Mode.NATIVE) { endedSent = false; player?.seek(ms); if (playing) schedulePoll() } }
+    @Synchronized fun seekTo(ms: Long) { if (mode == Mode.NATIVE) seekNative(ms) else if (mode == Mode.WEB) web?.seek(ms.coerceAtLeast(0L)) }   // a seek after the end re-arms the end detection
 
     /** Ends a native session (decoder + stream + routing). Keeps WEB state untouched. */
     @Synchronized fun stopNative() {
