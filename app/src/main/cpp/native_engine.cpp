@@ -133,7 +133,8 @@ bool openStream(Engine& e, int rate, int channels, int deviceId, int intBits, bo
     c.intBits = intBits; c.exclusive = exclusive;
     c.limiter = !bitPerfect; c.dither = !bitPerfect; c.allowResample = allowResample; c.ditherMode = gDither;
     e.limiter = c.limiter;
-    return e.sink.open(c, [&e](float* out, int frames, int ch) { e.render(out, frames, ch); });
+    Engine* const engine = &e; // capture the pointee, never the openStream() reference parameter
+    return e.sink.open(c, [engine](float* out, int frames, int ch) { engine->render(out, frames, ch); });
 }
 
 // PRODUCER THREAD ONLY (called from nWrite): reconfigures the SRC for a new playback speed without closing the stream.
