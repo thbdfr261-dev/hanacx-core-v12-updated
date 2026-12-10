@@ -70,7 +70,7 @@
     stop: function () { B.stopNative(); },
     endSession: function () { B.endSession(); },
     _cmd: function (c, value) {               // called by Kotlin (notification buttons, audio focus, headset unplug)
-      var el = last || (typeof hxAudio !== 'undefined' && hxAudio.audioEl);   // hxAudio is a top-level const: not a window property
+      var el = (typeof hxAudio !== 'undefined' && hxAudio.audioEl) || last;   // always target the active deck; last is only a startup fallback
       if (c === 'pause') { if (el) el.pause(); }
       else if (c === 'play') { if (el) { var p = el.play(); if (p && p.catch) p.catch(function () {}); } }
       else if (c === 'next') { if (window.nextTrack) window.nextTrack(); }
