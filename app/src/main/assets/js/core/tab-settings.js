@@ -65,30 +65,21 @@
                 <div class="aura-card p-5 flex flex-col gap-4">
                     <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t" style="border-color: var(--border-hairline);">
                         <div>
-                            <span class="text-xs font-semibold block">Target Sample Rate</span>
-                            <span class="micro-label" style="color: var(--text-secondary);">ความละเอียดการประมวลผล Float32 Stereo</span>
+                            <span class="text-xs font-semibold block">Effective Sample Rate</span>
+                            <span class="micro-label" style="color: var(--text-secondary);">แสดงค่าจริงจาก AudioContext และ Oboe แทนค่า Target ที่ไม่ได้เชื่อมกับ Engine</span>
                         </div>
-                        <div class="flex gap-1">
-                            ${[48000, 96000, 192000].map(sr => `
-                                <button onclick="state.system.sampleRateTarget = ${sr}; updateHeaderVisualIndicators(); renderApp();" class="px-3 py-1.5 aura-ctrl tnum micro-label font-semibold ${state.system.sampleRateTarget === sr ? 'aura-accent-pill' : 'aura-subsurface'}">
-                                    ${sr / 1000} kHz
-                                </button>
-                            `).join('')}
+                        <div class="flex flex-col items-end gap-1 tnum micro-label">
+                            <span>Web Audio: ${hxAudio && hxAudio.ctx ? hxAudio.ctx.sampleRate + ' Hz' : 'standby'}</span>
+                            <span>Native Oboe: ${(() => { try { const st = window.HanacNative && window.HanacNative.status(); return st && st.mode === 'NATIVE' && st.rate ? st.rate + ' Hz' : 'not active'; } catch (_) { return 'unavailable'; } })()}</span>
                         </div>
                     </div>
 
                     <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t" style="border-color: var(--border-hairline);">
                         <div>
-                            <span class="text-xs font-semibold block">Float32 Queue Buffer Size</span>
-                            <span class="micro-label" style="color: var(--text-secondary);">ขนาดคิวข้อมูลเสียงก่อนเข้า DSP Worker</span>
+                            <span class="text-xs font-semibold block">Audio Buffering</span>
+                            <span class="micro-label" style="color: var(--text-secondary);">ขนาดบัฟเฟอร์ถูกจัดการโดย Web Audio / Oboe ตามอุปกรณ์ ไม่ใช่ค่าที่เปลี่ยนได้จากปุ่มนี้</span>
                         </div>
-                        <div class="flex gap-1">
-                            ${[128, 256, 512, 1024].map(sz => `
-                                <button onclick="state.system.bufferQueueSize = ${sz}; renderApp();" class="px-2.5 py-1.5 aura-ctrl tnum micro-label font-semibold ${state.system.bufferQueueSize === sz ? 'aura-accent-pill' : 'aura-subsurface'}">
-                                    ${sz}
-                                </button>
-                            `).join('')}
-                        </div>
+                        <span class="aura-subsurface px-3 py-1.5 tnum micro-label">DEVICE MANAGED</span>
                     </div>
 
                     <div class="flex items-center justify-between pt-3 border-t" style="border-color: var(--border-hairline);">
