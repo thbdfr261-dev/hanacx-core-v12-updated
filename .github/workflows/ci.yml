@@ -5,7 +5,6 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
 jobs:
-  # C++ core + the Rust crate + the C++/Rust boundary + the JNI shim, under every compiler / sanitizer we care about.
   native:
     name: native (${{ matrix.name }})
     runs-on: ubuntu-latest
@@ -19,7 +18,7 @@ jobs:
           - { name: tsan,          cxx: clang++, type: Debug,   sanitize: tsan }
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4        # JNI headers for the engine / JNI-shim tests
+      - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
       - name: Rust toolchain
         run: rustup toolchain install stable --profile minimal && rustup default stable
@@ -31,11 +30,10 @@ jobs:
         run: cmake -B build -DCMAKE_BUILD_TYPE=${{ matrix.type }} -DHANACX_SANITIZE=${{ matrix.sanitize }} -DHANACX_WITH_RUST=ON -DHANACX_REQUIRE_JNI=ON
       - run: cmake --build build -j
       - run: ctest --test-dir build --output-on-failure --timeout 900
-      - name: Kotlin wrapper + JNI shim + Rust on a real JVM (-Xcheck:jni)   # SKIPs when no Kotlin compiler is found next to gradle
+      - name: Kotlin wrapper + JNI shim + Rust on a real JVM (-Xcheck:jni)
         if: matrix.name == 'release-gcc'
         run: bash tools/test_native_analysis_jvm.sh
 
-  # The Rust crate on its own: formatting, lints, tests (debug has overflow checks on), the bench example, and the minimum supported Rust version.
   rust:
     name: rust (${{ matrix.toolchain }})
     runs-on: ubuntu-latest
@@ -55,7 +53,6 @@ jobs:
       - run: cargo test --locked --release
       - run: cargo build --locked --release --example bench
 
-  # The three Android targets must keep compiling (the real link happens in android.yml).
   rust-android-targets:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: rust } }
@@ -75,6 +72,7 @@ jobs:
         with: { node-version: 20 }
       - run: node tools/test_smooth.js
       - run: node tools/test_native_bridge.js
+      - run: node tools/test_capture_policy.js
       - run: node tools/test_native_ui.js
       - run: node tools/test_vocal_worklet.js
       - run: node tools/test_autoeq.js
