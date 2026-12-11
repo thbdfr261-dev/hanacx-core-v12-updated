@@ -108,7 +108,10 @@ class PlaybackService : Service() {
             .setState(st, if (e.mode == PlaybackEngine.Mode.NATIVE) e.positionMs() else PlaybackStateCompat.PLAYBACK_POSITION_UNKNOWN, if (e.mode == PlaybackEngine.Mode.NATIVE) e.speedNow else 1f)
             .build())
 
-        if (e.playing) { acquireWake(); requestFocus() } else releaseWake()
+        // Audio focus: only for native output. On the web path the WebView (Chromium) already holds focus for its own <audio>;
+        // a second request from this service takes it away and playback pauses a split second after it starts.
+        if (e.mode != PlaybackEngine.Mode.NATIVE) abandonFocus()
+        if (e.playing) { acquireWake(); if (e.mode == PlaybackEngine.Mode.NATIVE) requestFocus() } else releaseWake()
         nm.notify(NOTIF_ID, buildNotification())
     }
 
