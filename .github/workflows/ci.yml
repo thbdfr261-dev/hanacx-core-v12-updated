@@ -79,3 +79,7 @@ jobs:
       - run: node tools/test_native_ui.js
       - run: node tools/test_vocal_worklet.js
       - run: node tools/test_autoeq.js
+      - run: node --check app/src/main/assets/js/patches/r69.js
+      - run: npm install --no-save playwright
+      - run: npx playwright install --with-deps chromium
+      - run: node tools/test_native_page.js
