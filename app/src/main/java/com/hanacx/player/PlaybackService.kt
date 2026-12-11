@@ -105,7 +105,7 @@ class PlaybackService : Service() {
             .setActions(PlaybackStateCompat.ACTION_PLAY or PlaybackStateCompat.ACTION_PAUSE or PlaybackStateCompat.ACTION_PLAY_PAUSE or
                 PlaybackStateCompat.ACTION_SKIP_TO_NEXT or PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or PlaybackStateCompat.ACTION_STOP or
                 (if (e.mode == PlaybackEngine.Mode.NATIVE) PlaybackStateCompat.ACTION_SEEK_TO else 0L))
-            .setState(st, if (e.mode == PlaybackEngine.Mode.NATIVE) e.positionMs() else PlaybackStateCompat.PLAYBACK_POSITION_UNKNOWN, 1f)
+            .setState(st, if (e.mode == PlaybackEngine.Mode.NATIVE) e.positionMs() else PlaybackStateCompat.PLAYBACK_POSITION_UNKNOWN, if (e.mode == PlaybackEngine.Mode.NATIVE) e.speedNow else 1f)
             .build())
 
         if (e.playing) { acquireWake(); requestFocus() } else releaseWake()

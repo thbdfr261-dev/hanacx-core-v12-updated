@@ -117,7 +117,7 @@ object LibraryStore {
             DocumentsContract.Document.COLUMN_LAST_MODIFIED)
         while (stack.isNotEmpty()) {
             val (dirId, dirPath) = stack.removeLast()
-            cr.query(DocumentsContract.buildChildDocumentsUriUsingTree(tree, dirId), cols, null, null, null)?.use { c ->
+            try { cr.query(DocumentsContract.buildChildDocumentsUriUsingTree(tree, dirId), cols, null, null, null)?.use { c ->
                 while (c.moveToNext()) {
                     val id = c.getString(0); val name = c.getString(1) ?: continue
                     val mime = c.getString(3) ?: ""
@@ -126,7 +126,7 @@ object LibraryStore {
                     if (mime.startsWith("audio/") || ext in AUDIO || ext == "lrc")
                         out += Item(name, c.getLong(2), "$dirPath$name", DocumentsContract.buildDocumentUriUsingTree(tree, id), c.getLong(4))
                 }
-            }
+            } } catch (e: Exception) { android.util.Log.w("HanacLibrary", "skipped unreadable folder $dirPath", e) }   // one bad subfolder must not hide the whole library
         }
         return out
     }

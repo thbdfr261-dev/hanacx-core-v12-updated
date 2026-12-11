@@ -106,6 +106,9 @@ class HanacBridge(private val ctx: Context, private val host: Host) {
     /** [{name,size,path,mtime}] from the last scan (audio + .lrc), path relative to the granted folder. */
     @JavascriptInterface fun libraryJson(): String = LibraryStore.json()
 
-    private fun startService() =
-        ContextCompat.startForegroundService(ctx, Intent(ctx, PlaybackService::class.java))
+    private fun startService() {
+        // Android 12+ throws ForegroundServiceStartNotAllowedException when called from the background; playback itself must not fail because of it.
+        try { ContextCompat.startForegroundService(ctx, Intent(ctx, PlaybackService::class.java)) }
+        catch (e: RuntimeException) { android.util.Log.w("HanacBridge", "cannot start playback service", e) }
+    }
 }

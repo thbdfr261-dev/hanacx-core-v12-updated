@@ -3,6 +3,9 @@
 // Usage: node tools/test_native_page.js   (needs `playwright` with Chromium installed)
 const { chromium } = require('playwright'); const path = require('path');
 const root = path.resolve(__dirname, '..');
+// The command Kotlin really posts into the page when native playback starts (PlaybackEngine.playNative), so the mock behaves like the app.
+const ktSrc = require('fs').readFileSync(root + '/app/src/main/java/com/hanacx/player/audio/PlaybackEngine.kt', 'utf8');
+const startCmd = ktSrc.slice(ktSrc.indexOf('fun playNative(')).match(/web\?\.cmd\("(\w+)"\)/)[1];
 let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS' : 'FAIL') + '  ' + m); if (!c) fails++; };
 
 const mockBridge = () => {
@@ -12,12 +15,12 @@ const mockBridge = () => {
   window.HanacBridge = {
     version: () => 2, dacInfo: () => '{"found":false}', nowPlaying: (...a) => log('nowPlaying', ...a),
     canPlay: (n, s) => { log('canPlay', n, s); return M.canPlay && /^t\d\.flac$/.test(n); },
-    playPicked: (n, s, start, t, a, bp) => { log('playPicked', n, s, start, bp); M.pos = start; M.t0 = performance.now(); M.playing = true; M.ended = false; M.lost = false; M.err = ''; return true; },
+    playPicked: (n, s, start, t, a, bp) => { log('playPicked', n, s, start, bp); M.pos = start; M.t0 = performance.now(); M.playing = true; M.ended = false; M.lost = false; M.err = ''; M.mode = 'NATIVE'; setTimeout(() => window.HanacNative._cmd(window.__startCmd), 0); return true; },
     pause: () => { M.pos = cur(); M.playing = false; log('pause'); }, resume: () => { M.t0 = performance.now(); M.playing = true; M.lost = false; log('resume'); },
     seek: ms => { M.pos = ms; M.t0 = performance.now(); M.ended = false; log('seek', ms); }, stopNative: () => { M.playing = false; log('stopNative'); }, endSession: () => log('endSession'),
     setDsp: j => { M.dsp = JSON.parse(j); log('setDsp'); return true; }, setDither: m => { M.dither = m; log('setDither', m); }, setVolume: v => { M.vol = v; log('setVolume', v); return true; }, setSystemVolume: v => { M.sysVol = v; log('setSystemVolume', v); return true; }, getSystemVolume: () => M.sysVol,
     dspMeters: () => '[]', resetLoudness() {},
-    status: () => JSON.stringify({ mode: 'NATIVE', playing: M.playing && !M.lost, title: 't', positionMs: cur(), durationMs: M.dur, ended: M.ended, rate: 48000, srcRate: 44100, exclusive: false,
+    status: () => JSON.stringify({ mode: M.mode || 'NATIVE', playing: M.playing && !M.lost, title: 't', positionMs: cur(), durationMs: M.dur, ended: M.ended, rate: 48000, srcRate: 44100, exclusive: false,
       resampled: true, intBits: 0, underruns: 0, limiter: true, bitPerfect: M.bp, deviceLost: M.lost, error: M.err, srcBits: 16, lossless: true, srcChannels: 2 })
   };
 };
@@ -27,6 +30,7 @@ const mockBridge = () => {
   const errs = []; p.on('pageerror', e => { if (!/^tailwind is not defined/.test(e.message)) errs.push(String(e.message).slice(0, 160)); });   // tailwind = CDN script, blocked offline (same without native)
   p.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|net::ERR|ERR_FAILED|Access to script at 'file:/.test(m.text())) errs.push(m.text().slice(0, 160)); });
   await p.addInitScript(mockBridge);
+  await p.addInitScript(c => { window.__startCmd = c; }, startCmd);
   await p.route(/^https?:\/\//, r => r.abort());
   await p.goto('file://' + root + '/app/src/main/assets/index.html', { waitUntil: 'load' }); await p.waitForTimeout(1500);
   const ev = (f, a) => p.evaluate(f, a); const calls = n => ev(n => window.__mock.calls.filter(c => c[0] === n), n);
@@ -135,6 +139,26 @@ const mockBridge = () => {
   ok(diag.every(x => !('sourceUrl' in x) && !('sourcePath' in x)), 'media diagnostics does not retain full source URLs or paths');
   await ev(() => window.HANAC_AUDIO_DIAGNOSTICS.clear());
   ok(await ev(() => window.HANAC_AUDIO_DIAGNOSTICS.snapshot().length === 0), 'media diagnostics can be cleared');
+
+  // 12) "Stop" on the notification ends the native session: the page must show paused, and Play must start it again
+  await ev(i => { window.__mock.calls.length = 0; window.__mock.bp = false; window.__mock.canPlay = true; playTrackByIndex(i); }, idx0 + 1); await p.waitForTimeout(500);
+  ok(await ev(() => !hxAudio.audioEl.paused && state.isPlaying), 'native track still playing after Kotlin\'s start command (' + startCmd + ')');
+  await ev(() => { window.__mock.mode = 'IDLE'; window.__mock.playing = false; }); await p.waitForTimeout(600);
+  ok(await ev(() => hxAudio.audioEl.paused && !state.isPlaying), 'notification Stop -> page shows paused');
+  const nStop = (await calls('playPicked')).length;
+  await ev(() => togglePlayPause()); await p.waitForTimeout(500);
+  ok((await calls('playPicked')).length === nStop + 1 && await ev(() => !hxAudio.audioEl.paused && state.isPlaying), 'Play after Stop -> native session starts again');
+
+  // 13) library: new tracks go in front without moving the current song; removing a folder removes its tracks
+  const lib = await ev(async () => {
+    const cur = state.songs[state.activeTrackIndex];
+    await importNativeLibrary([{ name: 'n1.mp3', size: 11, path: 'a/n1.mp3' }, { name: 'n2.mp3', size: 12, path: 'b/n2.mp3' }]);
+    const kept = state.songs[state.activeTrackIndex] === cur;
+    const r = await importNativeLibrary([{ name: 'n2.mp3', size: 12, path: 'b/n2.mp3' }], { prune: true });
+    return { kept, removed: r.removed, names: state.songs.map(t => t.fileName), still: state.songs[state.activeTrackIndex] === cur };
+  });
+  ok(lib.kept, 'library import keeps activeTrackIndex on the same song');
+  ok(lib.removed === 1 && !lib.names.includes('n1.mp3') && lib.names.includes('n2.mp3') && lib.still, 'folder removal prunes only that folder\'s tracks');
 
   ok(errs.length === 0, 'no page errors (' + errs.length + ')'); errs.slice(0, 5).forEach(e => console.log('   ' + e));
   await b.close(); console.log(fails ? fails + ' FAILED' : 'all native page tests passed'); process.exit(fails ? 1 : 0);

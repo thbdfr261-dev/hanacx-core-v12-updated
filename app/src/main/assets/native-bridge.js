@@ -55,7 +55,7 @@
     spectrum: function () { try { return typeof B.spectrum === 'function' ? JSON.parse(B.spectrum()) : []; } catch (e) { return []; } },
     /** Persistent library (bridge v5): folder grants + picked files survive app restarts; scanning happens in Kotlin. */
     persistent: typeof B.pickFolder === 'function',
-    onLibrary: function (n) { if (n >= -2 && typeof window.importNativeLibrary === 'function') window.importNativeLibrary(H.library()); },   // refresh for track counts, scan failure (-1), and folder removal (-2)
+    onLibrary: function (n) { if (n >= -2 && typeof window.importNativeLibrary === 'function') window.importNativeLibrary(H.library(), { prune: n === -2 }); },   // refresh for track counts, scan failure (-1), and folder removal (-2)
     pickFolder: function () { if (typeof B.pickFolder === 'function') B.pickFolder(); },     // system folder picker -> scan -> onLibrary
     rescan: function () { if (typeof B.rescanLibrary === 'function') B.rescanLibrary(); },
     folders: function () { try { return JSON.parse(B.libraryFolders()); } catch (e) { return []; } },
@@ -70,7 +70,11 @@
     endSession: function () { B.endSession(); },
     _cmd: function (c) {               // called by Kotlin (notification buttons, audio focus, headset unplug)
       var el = last || (typeof hxAudio !== 'undefined' && hxAudio.audioEl);   // hxAudio is a top-level const: not a window property
-      if (c === 'pause') { if (el) el.pause(); }
+      if (c === 'silence') {           // native playback is starting: stop every web deck, but not the facade that now drives native
+        var nat = !!(window.hxNativeUI && window.hxNativeUI.active());
+        els.forEach(function (e) { if (!(nat && e.__hxNativeUi)) e.pause(); });
+      }
+      else if (c === 'pause') { if (el) el.pause(); }
       else if (c === 'play') { if (el) { var p = el.play(); if (p && p.catch) p.catch(function () {}); } }
       else if (c === 'next') { if (window.nextTrack) window.nextTrack(); }
       else if (c === 'prev') { if (window.prevTrack) window.prevTrack(); }

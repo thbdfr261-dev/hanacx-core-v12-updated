@@ -199,7 +199,7 @@
   }
   function startNative(t, url, startMs) {
     if (!H.playByName(t.fileName, t.fileSize, { startMs: startMs || 0, title: t.title, artist: t.artist, bitPerfect: cfg.bp })) return false;
-    S.active = true; syncWebOnly(); S.track = t; S.url = url; S.paused = false; S.ended = false; S.endedFired = false; S.lost = false; S.lastErr = '';
+    S.active = true; S.stopped = false; syncWebOnly(); S.track = t; S.url = url; S.paused = false; S.ended = false; S.endedFired = false; S.lost = false; S.lastErr = '';
     S.durMs = 0; S.posMs = startMs || 0; S.t0 = now(); S.seekAt = 0; S.preloadedUrl = ''; S.adoptUrl = ''; S.gapCount = 0; S.xfSent = -1; lastCfg = '';
     quiesceReal();
     safe(function () { H.setDither(cfg.dither); }); safe(function () { H.setVolume(cfg.vol); }); applySpeed(S.speedReq); pushDsp(true);
@@ -251,7 +251,11 @@
   function poll() {
     if (!S.active) return;
     var st = safe(function () { return H.status(); }, null);
-    if (!st || st.mode !== 'NATIVE') return;
+    if (!st) return;
+    if (st.mode !== 'NATIVE') {                                      // the session was ended outside the page (notification Stop)
+      if (!S.stopped) { S.posMs = curMs(); S.stopped = true; if (!S.paused) { S.paused = true; emit('pause'); } renderStatus(); }
+      return;
+    }
     S.st = st;
     syncVolTarget(st);
     if ((st.gaplessCount | 0) > S.gapCount) {                        // the queued file became audible with no gap: let the page advance, then adopt (see src setter)
@@ -309,6 +313,10 @@
     def('readyState', function () { return S.active ? 4 : P.readyState.get.call(e); });
     e.play = function () {
       if (!S.active) return proto.play.apply(e, arguments);
+      if (S.stopped) {                                                // native session is gone: resume() would do nothing, start a new one
+        if (!startNative(S.track, S.url, S.ended ? 0 : S.posMs)) handback(true);
+        return Promise.resolve();
+      }
       if (S.paused || S.ended) {
         S.posMs = curMs(); S.t0 = now(); S.paused = false;
         if (S.ended) { S.ended = false; S.endedFired = false; S.posMs = 0; S.seekAt = now(); H.seek(0); }
@@ -342,7 +350,7 @@
     if (!el || S.active || !t || !t.isFile || !t.fileUrl || P.src.get.call(el).indexOf(t.fileUrl) < 0 && el.getAttribute('src') !== t.fileUrl) return;
     if (!t.fileName || !H.canPlay(t.fileName, t.fileSize)) return;
     var pos = P.currentTime.get.call(el) * 1000, was = !P.paused.get.call(el);
-    if (startNative(t, t.fileUrl, pos) && !was) { S.paused = true; S.posMs = pos; H.pause(); }
+    if (startNative(t, t.fileUrl, pos) && !was) { S.paused = true; S.posMs = pos; H.pause(); emit('pause'); }
   }
   var oUpd = root.updateDspParam;
   if (typeof oUpd === 'function') root.updateDspParam = function (k) {
@@ -351,7 +359,7 @@
     return r;
   };
   function set(k, v) {
-    if (k === 'bp') { cfg.bp = !!v; save(); if (S.active) { var t = S.track, u = S.url, p = curMs(), was = !S.paused; stopNative(); if (startNative(t, u, p) && !was) { S.paused = true; S.posMs = p; H.pause(); } } }
+    if (k === 'bp') { cfg.bp = !!v; save(); if (S.active) { var t = S.track, u = S.url, p = curMs(), was = !S.paused; stopNative(); if (startNative(t, u, p) && !was) { S.paused = true; S.posMs = p; H.pause(); emit('pause'); } } }
     else if (k === 'dither') { cfg.dither = clampInt(v, 0, 2); save(); safe(function () { H.setDither(cfg.dither); }); }
     else if (k === 'vol') {
       var vv = Math.min(1, Math.max(0, +v || 0));

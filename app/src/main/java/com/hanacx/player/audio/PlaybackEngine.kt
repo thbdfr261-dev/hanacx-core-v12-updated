@@ -30,6 +30,7 @@ object PlaybackEngine {
     private val main = Handler(Looper.getMainLooper())
     private var player: NativeTrackPlayer? = null
     private var durationMs = 0L
+    @Volatile var speedNow = 1f; private set      // for the MediaSession position extrapolation
     private var wantBitPerfect = false
     private var lastError = ""
     private var dacName = ""
@@ -61,7 +62,7 @@ object PlaybackEngine {
     // ---- NATIVE path ----------------------------------------------------------------------------------------------
     @Synchronized fun playNative(uri: Uri, startMs: Long, t: String?, a: String?, bitPerfect: Boolean) {
         stopPlayerLocked()
-        web?.cmd("pause")                              // silence the Web Audio path so two engines never play together
+        web?.cmd("silence")                            // silence the Web Audio path only: "pause" would reach the native facade and pause the track just started
         mode = Mode.NATIVE; playing = true; endedSent = false; lastError = ""; durationMs = 0
         currentUri = uri; gaplessCount = 0; nextTitle = ""; nextArtist = ""; lostSeen = false; srcBits = 0; decodeBits = 0; depthTruncated = false
         wantBitPerfect = bitPerfect
@@ -73,7 +74,7 @@ object PlaybackEngine {
                 depthTruncated = srcBits > 0 && srcBits > decodeBits      // e.g. 24-bit FLAC that the codec returned as 16-bit PCM
             }
             override fun openOutput(rate: Int, channels: Int) = this@PlaybackEngine.openOutput(rate, channels)
-            override fun onDuration(ms: Long) { durationMs = ms }
+            override fun onDuration(ms: Long) { durationMs = ms; changed() }    // the notification seek bar needs it
             override fun onError(msg: String) { lastError = msg; playing = false; changed() }
             override fun crossfadeMs() = xfadeMs
             override fun onGaplessTrackStarted(uri: Uri, ms: Long) {          // decoder thread: no lock taken here (playNative joins this thread)
@@ -112,7 +113,7 @@ object PlaybackEngine {
         // Only claim bit-perfect if the stream really came out as requested: engine says samples are untouched (i[8]), no resampling (i[2]),
         // format and rate as routed, and the decoder did not drop bits of the source.
         val i = NativeEngine.nInfo()
-        bitPerfectActive = bp && i[8] == 1 && i[2] == 0 && i[3] == intBits && i[0] == rate && !depthTruncated
+        bitPerfectActive = bp && i[8] == 1 && i[2] == 0 && i[3] == intBits && i[0] == rate   // depthTruncated is per file: checked in statusJson
         bpIntBits = intBits
         openKey = key
         NativeEngine.nSetPaused(!playing)
@@ -151,7 +152,9 @@ object PlaybackEngine {
     /** ReplayGain (dB) of the file queued with preloadNext, so a crossfade can keep both tracks at their own loudness. NaN = unknown. */
     fun setNextReplayGain(db: Float) { try { NativeEngine.nXfadeSetNextRg(db) } catch (_: Throwable) {} }
     fun setReplayGain(db: Float) { try { NativeEngine.nSetReplayGain(db) } catch (_: Throwable) {} }
-    fun setSpeed(speed: Float): Boolean = try { NativeEngine.nSetSpeed(speed) } catch (_: Throwable) { false }
+    fun setSpeed(speed: Float): Boolean = try {
+        NativeEngine.nSetSpeed(speed).also { if (it) { speedNow = speed; changed() } }
+    } catch (_: Throwable) { false }
     fun spectrumJson(): String = try { org.json.JSONArray(NativeEngine.nSpectrum().map { it.toDouble() }).toString() } catch (_: Throwable) { "[]" }
 
     /** Software volume 0..1; false when it cannot be applied (bit-perfect: use the system / DAC volume). */
@@ -166,7 +169,7 @@ object PlaybackEngine {
         val am = audioManager(); val max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
         if (max > 0) am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC).toFloat() / max else -1f
     } catch (_: Throwable) { -1f }
-    @Synchronized fun seekNative(ms: Long) { if (mode == Mode.NATIVE) { endedSent = false; player?.seek(ms); if (playing) schedulePoll() } }   // a seek after the end re-arms the end detection
+    @Synchronized fun seekNative(ms: Long) { if (mode == Mode.NATIVE) { endedSent = false; player?.seek(ms); if (playing) schedulePoll(); main.postDelayed({ listeners.forEach { it() } }, 200) } }   // refresh the lock-screen position once the decoder has moved   // a seek after the end re-arms the end detection
 
     /** Ends a native session (decoder + stream + routing). Keeps WEB state untouched. */
     @Synchronized fun stopNative() {
@@ -225,7 +228,7 @@ object PlaybackEngine {
             o.put("positionMs", positionMs()).put("durationMs", durationMs).put("ended", endedSent)
                 .put("rate", i[0]).put("exclusive", i[1] == 1).put("resampled", i[2] == 1)
                 .put("intBits", i[3]).put("underruns", i[4]).put("limiter", i[5] == 1)
-                .put("bitPerfect", bitPerfectActive).put("bitPerfectRequested", wantBitPerfect).put("dac", dacName).put("error", lastError)
+                .put("bitPerfect", bitPerfectActive && !depthTruncated).put("bitPerfectRequested", wantBitPerfect).put("dac", dacName).put("error", lastError)
                 .put("deviceLost", lostSeen).put("srcBits", srcBits).put("decodeBits", decodeBits).put("lossless", lossless)
                 .put("depthTruncated", depthTruncated).put("srcChannels", srcChannels).put("srcRate", player?.rate ?: 0).put("gaplessCount", gaplessCount).put("crossfadeMs", xfadeMs)
         }

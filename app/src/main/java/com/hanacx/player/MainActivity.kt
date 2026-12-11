@@ -137,8 +137,11 @@ class MainActivity : AppCompatActivity() {
 
             override fun onPermissionRequest(request: PermissionRequest) {
                 runOnUiThread {
-                    if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO)
-                        == PackageManager.PERMISSION_GRANTED) request.grant(request.resources)
+                    // only the microphone, and only for the app's own page: never grant whatever else was asked for
+                    val audio = PermissionRequest.RESOURCE_AUDIO_CAPTURE
+                    if (request.origin.host != "appassets.androidplatform.net" || audio !in request.resources) request.deny()
+                    else if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO)
+                        == PackageManager.PERMISSION_GRANTED) request.grant(arrayOf(audio))
                     else { micPerm.launch(Manifest.permission.RECORD_AUDIO); request.deny() }
                 }
             }
@@ -150,8 +153,9 @@ class MainActivity : AppCompatActivity() {
             }
         })
 
-        if (savedInstanceState == null) web.loadUrl("https://appassets.androidplatform.net/assets/index.html")
-        else web.restoreState(savedInstanceState)
+        // restoreState returns null when there is nothing to restore (the page had not loaded yet): load normally instead of a blank screen
+        if (savedInstanceState == null || web.restoreState(savedInstanceState) == null)
+            web.loadUrl("https://appassets.androidplatform.net/assets/index.html")
     }
 
     override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); web.saveState(outState) }

@@ -339,9 +339,17 @@
       /* Android shell: tracks found by the Kotlin folder scan (HanacNative.library()). No File objects exist for them, so they are served
          from https://appassets.androidplatform.net/saf/<name>|<size> (SafServer.kt, Range-capable) and played natively when possible. */
       window.nativeFileUrl = it => 'https://appassets.androidplatform.net/saf/' + encodeURIComponent(it.name + '|' + it.size);
-      window.importNativeLibrary = async function (items) {
+      window.importNativeLibrary = async function (items, opts) {
         items = Array.isArray(items) ? items : [];
         const keyOf = (n, z) => n + '|' + z;
+        let removed = 0;
+        if (opts && opts.prune) {                       // a folder was removed: drop its tracks (but never the one that is loaded now)
+          const present = new Set(items.map(it => keyOf(it.name, it.size)));
+          const current = state.songs[state.activeTrackIndex];
+          const kept = state.songs.filter(t => !t._nativeSaf || t === current || present.has(keyOf(t.fileName, t.fileSize)));
+          removed = state.songs.length - kept.length;
+          if (removed) { state.songs.splice(0, state.songs.length, ...kept); state.activeTrackIndex = Math.max(0, kept.indexOf(current)); }
+        }
         const baseOf = p => String(p).replace(/\.[^/.\\]+$/, '').toLowerCase();
         const lrcs = new Map();
         items.forEach(it => { if (extOf(it.name) === 'lrc') lrcs.set(baseOf(it.path), it); });
@@ -365,7 +373,13 @@
           if (cached) { track.artworkUrl = cached; state.customCovers[String(track.id)] = cached; }
           fresh.push(track);
         }
-        if (fresh.length) { state.songs.unshift(...fresh); state.isScanned = true; state.librarySubTab = 'songs'; }
+        if (fresh.length) {
+          const current = state.songs[state.activeTrackIndex];     // new tracks go in front: keep pointing at the same song
+          state.songs.unshift(...fresh);
+          if (current) state.activeTrackIndex += fresh.length;
+          state.isScanned = true; state.librarySubTab = 'songs';
+        }
+        if (removed && !fresh.length && !relinked) renderApp();
         if (fresh.length || relinked) { renderApp(); showToast(`โฟลเดอร์เพลง: เพิ่ม ${fresh.length} • เชื่อมใหม่ ${relinked} รายการ`); }
         // lyrics: .lrc next to the song (same folder + base name), read through the same server
         for (let i = 0; i < fresh.length; i++) {
@@ -378,7 +392,7 @@
           if (i % 20 === 19) await tick();
         }
         if (fresh.length) renderApp();
-        return { added: fresh.length, relinked };
+        return { added: fresh.length, relinked, removed };
       };
 
       /* ------------------------------------------------------------------
