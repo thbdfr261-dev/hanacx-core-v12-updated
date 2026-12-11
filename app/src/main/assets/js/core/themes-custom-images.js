@@ -224,7 +224,7 @@
             if (track._nativeSaf && track.nativeUri && window.HanacNative && typeof window.HanacNative.trackArtwork === 'function') {
                 try {
                     const embedded = window.HanacNative.trackArtwork(track.nativeUri);
-                    if (embedded && /^data:image\\/(?:jpeg|png|webp);base64,/i.test(embedded)) {
+                    if (embedded && /^data:image\/(?:jpeg|png|webp);base64,/i.test(embedded)) {
                         track.artworkUrl = embedded;
                         state.customCovers[id] = embedded;
                         if (state.persistedArtworkByTrackKey) state.persistedArtworkByTrackKey[stableKey] = embedded;
