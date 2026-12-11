@@ -26,12 +26,39 @@ const mockBridge = () => {
   const b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: 420, height: 900 } }); const p = await ctx.newPage();
   const errs = []; p.on('pageerror', e => { if (!/^tailwind is not defined/.test(e.message)) errs.push(String(e.message).slice(0, 160)); });   // tailwind = CDN script, blocked offline (same without native)
   p.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|net::ERR|ERR_FAILED|Access to script at 'file:/.test(m.text())) errs.push(m.text().slice(0, 160)); });
+  await p.addInitScript(() => {
+    window.__hanacScriptErrors = [];
+    window.addEventListener('error', e => {
+      const target = e.target;
+      if (target && target.tagName === 'SCRIPT') {
+        window.__hanacScriptErrors.push({ src: target.src || '', message: e.message || 'script load error' });
+      }
+    }, true);
+  });
   await p.addInitScript(mockBridge);
   await p.route(/^https?:\/\//, r => r.abort());
   await p.goto('file://' + root + '/app/src/main/assets/index.html', { waitUntil: 'load' }); await p.waitForTimeout(1500);
   const ev = (f, a) => p.evaluate(f, a); const calls = n => ev(n => window.__mock.calls.filter(c => c[0] === n), n);
 
   ok(await ev(() => typeof window.hxNativeUI === 'object' && window.HanacNative.version === 2), 'native-ui active with bridge v2');
+
+  // Fail early with script-load diagnostics instead of masking a missing dependency
+  // behind the later playTrackByIndex ReferenceError.
+  const artworkPreflight = await ev(() => ({
+    lookupType: typeof lookupTrackArtwork,
+    scriptPresent: Array.from(document.scripts).some(s => /js\\/core\\/themes-custom-images\\.js(?:$|\\?)/.test(s.src)),
+    loadedResources: performance.getEntriesByType('resource')
+      .filter(e => /themes-custom-images|playback-import/.test(e.name))
+      .map(e => e.name),
+    globalErrors: window.__hanacScriptErrors || []
+  }));
+  ok(artworkPreflight.lookupType === 'function', 'artwork lookup dependency is available before playback');
+  if (artworkPreflight.lookupType !== 'function') {
+    console.log('ARTWORK PREFLIGHT ' + JSON.stringify(artworkPreflight));
+    console.log('PAGE ERRORS ' + JSON.stringify(errs));
+    await b.close();
+    process.exit(1);
+  }
   await ev(() => { for (let i = 0; i < 3; i++) state.songs.push({ id: 900 + i, title: 'T' + i, artist: 'A', album: 'B', duration: 'FILE', durSec: 0, format: 'FLAC Direct', isFile: true,
     fileUrl: URL.createObjectURL(new Blob(['x' + i])), fileName: 't' + i + '.flac', fileSize: 100 + i, mimeType: 'audio/flac' }); });
   const idx0 = await ev(() => state.songs.length - 3);
