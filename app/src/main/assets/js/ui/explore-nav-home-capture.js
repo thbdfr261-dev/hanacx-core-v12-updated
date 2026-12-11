@@ -131,7 +131,7 @@
     return null;
   }
   const getApps = () => { const n = nativeApps(); return (n || ALLOW).map(a => Object.assign({ v: vet(a) }, a)); };
-  const isNative = () => !!(window.HANACX_BRIDGE && HANACX_BRIDGE.mode === 'native');
+  const isNative = () => !!(window.HanacNative && window.HanacNative.available);
 
   function policy() {
     const apps = getApps();
@@ -211,22 +211,27 @@
   function paintCap() {
     const el = $id('hxc-root'); if (!el) return;
     const rt = state.captureRuntime || {}, active = !!rt.active, req = rt.status === 'requested', nat = isNative();
+    const nativeCaptureReady = !!(window.AURA_CAPTURE &&
+      typeof window.AURA_CAPTURE.startCapture === 'function' &&
+      typeof window.AURA_CAPTURE.stopCapture === 'function' &&
+      typeof window.AURA_CAPTURE.setPolicy === 'function');
     C.key = [rt.active, rt.status, rt.error].join('|');
     const apps = getApps(), okA = apps.filter(a => a.v.ok), badA = apps.filter(a => !a.v.ok), pick = !!nativeApps();
     const busy = active || req;
-    const title = active ? 'กำลังปรับเสียงสด' : req ? 'รอยืนยันบน Android' : !C.consent ? 'ยอมรับเงื่อนไขก่อนเริ่ม' : 'พร้อมจับเสียง';
-    const sub = active ? 'เสียงจากแอปอื่นกำลังผ่าน DSP ของ AURA' : req ? 'กดอนุญาตในหน้าต่างของระบบ' : rt.status === 'error' && rt.error ? rt.error : 'เปิดเพลงในแอปอื่นไว้ แล้วกดปุ่มตรงกลาง';
+    const unavailable = nat && !nativeCaptureReady;
+    const title = active ? 'กำลังปรับเสียงสด' : req ? 'รอยืนยันบน Android' : unavailable ? 'ยังไม่รองรับใน APK นี้' : !C.consent ? 'ยอมรับเงื่อนไขก่อนเริ่ม' : 'พร้อมจับเสียง';
+    const sub = active ? 'เสียงจากแอปอื่นกำลังผ่าน DSP ของ AURA' : req ? 'กดอนุญาตในหน้าต่างของระบบ' : unavailable ? 'Android App Audio Capture ยังไม่ได้ติดตั้ง — ไม่ใช้ไมโครโฟน' : rt.status === 'error' && rt.error ? rt.error : 'เปิดเพลงในแอปอื่นไว้ แล้วกดปุ่มตรงกลาง';
     const goIcon = busy ? 'square' : 'power';
     const goAct = busy ? 'hxc.stop()' : 'hxc.start()';
-    const goLabel = busy ? 'หยุดจับเสียง' : 'ขออนุญาตและเริ่มจับเสียง';
+    const goLabel = busy ? 'หยุดจับเสียง' : unavailable ? 'ยังไม่พร้อมใช้งาน' : 'ขออนุญาตและเริ่มจับเสียง';
     const note = C.note ? `<div class="aura-card px-4 py-3 text-xs flex gap-2.5 items-start" style="border: 1px solid color-mix(in srgb, #f59e0b 45%, transparent);"><i data-lucide="info" class="w-4 h-4 shrink-0 mt-0.5" style="color: #f59e0b;"></i><span>${esc(C.note)}</span></div>` : '';
 
     const hero = `<div class="aura-card px-4 pt-5 pb-4 flex flex-col gap-4">
       <div class="hxc-stage">${ringSvg(active)}
-        <button onclick="${goAct}" aria-label="${goLabel}" aria-disabled="${!busy && !C.consent}" class="hxc-go aura-accent-pill"><i data-lucide="${goIcon}" class="w-8 h-8"></i></button></div>
+        <button onclick="${goAct}" aria-label="${goLabel}" aria-disabled="${!busy && (!C.consent || unavailable)}" ${unavailable ? 'disabled' : ''} class="hxc-go aura-accent-pill"><i data-lucide="${goIcon}" class="w-8 h-8"></i></button></div>
       <div class="hxc-state"><span class="text-sm font-semibold">${title}</span><span class="micro-label" style="color: var(--text-secondary);">${esc(sub)}</span></div>
-      ${busy ? '' : `<button role="checkbox" aria-checked="${C.consent}" onclick="hxc.consent(${!C.consent})" class="hxc-consent"><span class="hxc-box"><i data-lucide="check" class="w-4 h-4"></i></span><span class="text-xs">ฉันยินยอมให้ AURA OS รับเสียงที่กำลังเล่นจากแอปที่อนุญาต เพื่อปรับแต่งเสียงเท่านั้น</span></button>
-      <p class="micro-label text-center px-2" style="color: var(--text-muted);">ไม่ใช้ไมโครโฟน · ไม่อ่านหน้าจอหรือข้อความ · ไม่บันทึก · ไม่อัปโหลด<br>${nat ? 'Android จะขอสิทธิ์จับเสียงอีกครั้งก่อนเริ่ม' : 'เว็บ: เลือกแท็บหรือหน้าต่างเดียวที่ต้องการแชร์เสียง'}</p>`}
+      ${busy ? '' : unavailable ? `<p class="micro-label text-center px-2" style="color: var(--text-muted);">ฟีเจอร์นี้ยังไม่พร้อมใน APK ปัจจุบัน · จะไม่มีการขอสิทธิ์ไมโครโฟน</p>` : `<button role="checkbox" aria-checked="${C.consent}" onclick="hxc.consent(${!C.consent})" class="hxc-consent"><span class="hxc-box"><i data-lucide="check" class="w-4 h-4"></i></span><span class="text-xs">ฉันยินยอมให้ AURA OS รับเสียงที่กำลังเล่นจากแอปที่อนุญาต เพื่อปรับแต่งเสียงเท่านั้น</span></button>
+      <p class="micro-label text-center px-2" style="color: var(--text-muted);">ไม่ใช้ไมโครโฟน · ไม่อ่านหน้าจอหรือข้อความ · ไม่บันทึก · ไม่อัปโหลด<br>เว็บ: เลือกแท็บหรือหน้าต่างเดียวที่ต้องการแชร์เสียง</p>`}
     </div>`;
 
     const live = active ? `<div class="aura-card p-4 flex flex-col gap-4">
@@ -245,7 +250,7 @@
     const chips = okA.map(a => { const i = apps.indexOf(a), av = `<span class="hxc-av" style="background: hsl(${hue(a.pkg)} 42% 40%);">${esc(a.n.trim().charAt(0).toUpperCase())}</span>`;
       return pick ? `<button class="hxc-app" aria-pressed="${!C.off[a.pkg]}" onclick="hxc.app(${i})" aria-label="อนุญาต ${esc(a.n)}">${av}<span>${esc(a.n)}</span></button>` : `<span class="hxc-app">${av}<span>${esc(a.n)}</span></span>`; }).join('');
     const appsCard = `<div class="aura-card p-4 flex flex-col gap-3">
-      <div><span class="text-sm font-semibold block">แอปที่จับเสียงได้</span><span class="micro-label" style="color: var(--text-secondary);">${pick ? 'แตะเพื่อเปิดหรือปิดทีละแอป' : 'ตัวอย่างที่รองรับ — รายชื่อจริงจะแสดงเมื่อเปิดในแอป AURA บน Android'}</span></div>
+      <div><span class="text-sm font-semibold block">แอปที่จับเสียงได้</span><span class="micro-label" style="color: var(--text-secondary);">${pick ? 'แตะเพื่อเปิดหรือปิดทีละแอป' : (nat ? 'รายชื่อเป็นเพียงตัวอย่าง — APK นี้ยังไม่มี Android App Audio Capture' : 'ตัวอย่างแอปเสียง — เว็บจะแสดงเฉพาะแหล่งที่ผู้ใช้เลือกแชร์')}</span></div>
       <div class="flex flex-wrap gap-2">${chips || '<span class="micro-label" style="color: var(--text-muted);">ไม่พบแอปเสียงที่อนุญาต</span>'}</div>
     </div>`;
 
@@ -272,6 +277,11 @@
       if (!C.consent) { C.note = 'ติ๊กยอมรับเงื่อนไขก่อน จึงจะขออนุญาตจับเสียงได้'; paintCap(); return; }
       C.note = '';
       const nat = isNative();
+      const ready = !!(window.AURA_CAPTURE &&
+        typeof window.AURA_CAPTURE.startCapture === 'function' &&
+        typeof window.AURA_CAPTURE.stopCapture === 'function' &&
+        typeof window.AURA_CAPTURE.setPolicy === 'function');
+      if (nat && !ready) { C.note = 'Android App Audio Capture ยังไม่ได้ติดตั้งใน APK นี้ — ไม่ได้ใช้ไมโครโฟนและจะไม่เริ่ม capture'; paintCap(); return; }
       if (nat && !sendPolicy()) { C.note = 'ส่งนโยบายความปลอดภัยไปยัง Android ไม่สำเร็จ — ไม่เริ่มจับเสียงเพื่อความปลอดภัย'; paintCap(); return; }
       await startBrowserCapture('tab');
       if (!nat) vetWebCapture();
