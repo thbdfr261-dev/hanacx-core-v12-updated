@@ -22,6 +22,10 @@
       closing = true;
       anim = el.animate(frames(el), { duration: dur(el), easing: el.__from ? IOS : OUT, fill: 'forwards' });
       anim.onfinish = finish;
+      // Android WebView may cancel a Web Animations API exit animation when the page is
+      // backgrounded/restored. Without oncancel, `closing` stays true and the visible
+      // backdrop never receives `hidden`, leaving an invisible full-screen tap shield.
+      anim.oncancel = function () { if (closing) finish(); };
     };
     cl.remove = function () {
       var a = [].slice.call(arguments);
@@ -57,6 +61,22 @@
         tryF(function () { box.animate([{ transform: 'none' }, { transform: 'translateY(14px) scale(.96)' }], { duration: 200, easing: OUT, fill: 'forwards' }); });
     }).observe(m, { attributes: true, attributeFilter: ['class', 'style'] });
   });
+
+
+  /* Repair a restored/stale bottom-sheet veil before it can block the whole app. */
+  function repairOrphanedSheetVeil() {
+    var sheet = $('hx-bottom-sheet'), back = $('hx-bottom-sheet-backdrop');
+    if (sheet && back && sheet.classList.contains('hidden') && !back.classList.contains('hidden')) {
+      back.classList.add('hidden');
+    }
+    var drawer = $('now-playing-drawer');
+    if (sheet && sheet.classList.contains('hidden') && (!drawer || drawer.classList.contains('hidden')) &&
+        document.body.classList.contains('hx-overlay-open')) {
+      document.body.classList.remove('hx-overlay-open');
+    }
+  }
+  repairOrphanedSheetVeil();
+  window.addEventListener('pageshow', repairOrphanedSheetVeil);
 
   /* ---------- 2 · swipe down to dismiss (Now Playing + bottom sheet) ---------- */
   function dismissable(el, o) {
