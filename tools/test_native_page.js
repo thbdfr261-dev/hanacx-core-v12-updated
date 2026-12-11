@@ -46,7 +46,7 @@ const mockBridge = () => {
   // behind the later playTrackByIndex ReferenceError.
   const artworkPreflight = await ev(() => ({
     lookupType: typeof lookupTrackArtwork,
-    scriptPresent: Array.from(document.scripts).some(s => /js\\/core\\/themes-custom-images\\.js(?:$|\\?)/.test(s.src)),
+    scriptPresent: Array.from(document.scripts).some(s => s.src.includes('/js/core/themes-custom-images.js')),
     loadedResources: performance.getEntriesByType('resource')
       .filter(e => /themes-custom-images|playback-import/.test(e.name))
       .map(e => e.name),
