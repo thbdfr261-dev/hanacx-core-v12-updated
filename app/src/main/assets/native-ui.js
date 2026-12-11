@@ -293,11 +293,14 @@
         S.durMs = st0.durationMs || 0; S.posMs = st0.positionMs || 0; S.t0 = now(); S.seekAt = 0;
         emit('durationchange'); emit('loadedmetadata'); emit('play'); emit('playing'); return;
       }
+      // A new track selected while native playback is active must first stop the
+      // previous native session, then run the same native-eligibility check again.
+      // Otherwise the new src silently falls through to the real WebView <audio>.
+      if (nativeElement()) { stopNative(); S.ended = false; }
       if (!S.active) {
         var t = wanted() && v ? trackFor(String(v)) : null;
         if (t && t.isFile && t.fileName && H.canPlay(t.fileName, t.fileSize, t.nativeUri || '') && startNative(t, String(v), 0)) return;
       }
-      if (nativeElement()) { stopNative(); S.ended = false; }
       P.src.set.call(e, v);
     });
     def('currentTime', function () { return nativeElement() ? curMs() / 1000 : P.currentTime.get.call(e); }, function (v) {
