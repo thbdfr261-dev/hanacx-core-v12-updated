@@ -64,19 +64,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private var pendingMicPermission: PermissionRequest? = null
-    private val micPerm = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        val pending = pendingMicPermission
-        pendingMicPermission = null
-        if (pending != null) {
-            if (granted && !isFinishing && !isDestroyed) {
-                val audioOnly = pending.resources.filter { it == PermissionRequest.RESOURCE_AUDIO_CAPTURE }.toTypedArray()
-                if (audioOnly.isNotEmpty()) pending.grant(audioOnly) else pending.deny()
-            } else {
-                pending.deny()
-            }
-        }
-    }
     private val notifPerm = registerForActivityResult(ActivityResultContracts.RequestPermission()) { /* service works without it; only the notification is hidden */ }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -152,18 +139,10 @@ class MainActivity : AppCompatActivity() {
                 return try { chooser.launch(openDocumentIntent(params)); true } catch (e: Exception) { fileCb = null; false }
             }
 
+            // HANAC-X has no microphone/camera feature. Deny WebView media-capture requests;
+            // Android app-audio capture, when implemented, will use MediaProjection instead.
             override fun onPermissionRequest(request: PermissionRequest) {
-                runOnUiThread {
-                    if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO)
-                        == PackageManager.PERMISSION_GRANTED) {
-                        val audioOnly = request.resources.filter { it == PermissionRequest.RESOURCE_AUDIO_CAPTURE }.toTypedArray()
-                        if (audioOnly.isNotEmpty()) request.grant(audioOnly) else request.deny()
-                    } else {
-                        pendingMicPermission?.deny()
-                        pendingMicPermission = request
-                        micPerm.launch(Manifest.permission.RECORD_AUDIO)
-                    }
-                }
+                runOnUiThread { request.deny() }
             }
         }
 
@@ -179,8 +158,6 @@ class MainActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); web.saveState(outState) }
     override fun onDestroy() {
-        pendingMicPermission?.deny()
-        pendingMicPermission = null
         PlaybackEngine.web = null                                // the page is going away: nothing to command any more
         if (isFinishing && PlaybackEngine.mode == PlaybackEngine.Mode.WEB) PlaybackEngine.endSession()
         (web.parent as? ViewGroup)?.removeView(web); web.destroy(); super.onDestroy()
