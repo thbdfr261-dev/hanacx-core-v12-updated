@@ -22,7 +22,7 @@ Remaining: test slow MediaExtractor/MediaCodec shutdown, repeated start/stop, ga
 - Transport commands prefer the current `hxAudio.audioEl`, not a stale last-played deck.
 - Settings distinguishes Native Oboe file playback from Android App Audio Capture.
 - The Standalone backend recognizes HanacNative for Native file playback but does not mistake it for app-audio capture.
-- WebView microphone permission is granted only after the Android permission callback; pending requests are denied on teardown.
+- The unused Android `RECORD_AUDIO` permission and runtime prompt were removed. WebView microphone/camera capture requests are denied; future app-audio capture must use a separate MediaProjection flow, never the microphone.
 - Fake Sample Rate / Buffer controls were replaced with effective-rate and device-managed status.
 
 **Android App Audio Capture is not implemented.** A real MediaProjection + AudioRecord + AudioPlaybackCaptureConfiguration foreground-service pipeline and dedicated AURA_CAPTURE API are still required. The UI now reports this capability as unavailable rather than conflating it with Native Oboe.
