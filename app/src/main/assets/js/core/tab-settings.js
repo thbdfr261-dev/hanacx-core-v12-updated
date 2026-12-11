@@ -282,7 +282,7 @@
             const cap = state.captureRuntime;
             const ai = state.audioIntelligence;
             const capLabel = cap.active
-                ? (cap.mode === 'tab' ? 'TAB AUDIO LIVE' : 'MIC LIVE')
+                ? (cap.mode === 'tab' ? 'TAB AUDIO LIVE' : 'AUDIO LIVE')
                 : (cap.status === 'error' ? 'CAPTURE ERROR' : 'CAPTURE OFF');
             const captureHelp = cap.error ? escHtml(cap.error) : (cap.active
                 ? `รับสัญญาณ ${cap.sampleRate || hxAudio.ctx?.sampleRate || '—'} Hz • ${cap.channels || 2} ch`
@@ -304,15 +304,14 @@
                     </div>
 
                     <details class="aura-card p-4 flex flex-col gap-3">
-                        <summary class="hx-integration-summary cursor-pointer list-none flex items-center justify-between gap-3 min-h-11" aria-label="เปิดหรือพับ Android Playback Capture และ Native Oboe">
-                            <span class="min-w-0"><strong class="block text-xs">02 · Android Playback Capture + Oboe</strong><span class="micro-label" style="color:var(--text-secondary)">MediaProjection → AudioRecord → JNI → C++ DSP Worker</span></span>
-                            <span class="tnum micro-label px-2 py-1 aura-ctrl aura-subsurface">${(window.AURA_CAPTURE && typeof window.AURA_CAPTURE.startCapture === 'function' && typeof window.AURA_CAPTURE.getCaptureStatus === 'function') ? 'NATIVE BRIDGE DETECTED' : 'NATIVE BRIDGE MISSING'}</span>
+                        <summary class="hx-integration-summary cursor-pointer list-none flex items-center justify-between gap-3 min-h-11" aria-label="สถานะ Native Oboe สำหรับเล่นไฟล์ในคลัง">
+                            <span class="min-w-0"><strong class="block text-xs">02 · Native Oboe File Playback</strong><span class="micro-label" style="color:var(--text-secondary)">SAF / MediaDecoder → Kotlin → JNI → Oboe Output</span></span>
+                            <span class="tnum micro-label px-2 py-1 aura-ctrl aura-subsurface">${(window.HanacNative && window.HanacNative.available && typeof window.HanacNative.playByName === 'function') ? 'NATIVE PLAYBACK BRIDGE DETECTED' : 'NATIVE PLAYBACK BRIDGE MISSING'}</span>
                         </summary>
                         <div class="flex flex-col gap-2.5 pt-2">
-                            <p class="micro-label" style="color:var(--text-secondary)">พบซอร์ส Android Oboe/JNI และ Playback Capture อยู่ใน HANAC-X repository แล้ว แต่หน้า HTML นี้จะเรียกใช้ได้ต่อเมื่อ APK inject <code>window.AURA_CAPTURE</code> ที่มี startCapture / stopCapture / getCaptureStatus ครบ การมีไฟล์ .so ใน APK อย่างเดียวไม่พอ หากไม่พบ bridge นี้ สาเหตุคือ Native JS host ยังไม่ register หรือใช้ Activity/Plugin คนละชุด</p>
-                            <label class="hx-integration-control-label text-xs"><input type="checkbox" ${d.nativePlaybackCaptureRequested ? 'checked' : ''} onchange="updateDspParam('nativePlaybackCaptureRequested', this.checked)" aria-label="บันทึกความต้องการใช้ Android Playback Capture">ต้องการใช้ Android Playback Capture</label>
+                            <p class="micro-label" style="color:var(--text-secondary)">Native Oboe ใช้เล่นไฟล์เสียงที่เลือกจากคลังเพลงของ HANAC-X เท่านั้น ไม่ได้รับเสียงจาก YouTube หรือแอปอื่น การจับเสียงแอปอื่นเป็นระบบแยกต่างหากและยังไม่พร้อมใช้งานใน APK รุ่นนี้</p>
                             <label class="hx-integration-control-label text-xs"><input type="checkbox" ${d.nativeOboeBackendRequested ? 'checked' : ''} onchange="updateDspParam('nativeOboeBackendRequested', this.checked)" aria-label="บันทึกความต้องการใช้ Native Oboe Backend">เลือก Native Oboe Backend เมื่อ APK เชื่อมต่อ</label>
-                            <div class="aura-subsurface p-3 flex flex-col gap-1"><span class="tnum micro-label font-semibold">NATIVE STATUS</span><span class="text-xs">${(window.AURA_CAPTURE && typeof window.AURA_CAPTURE.startCapture === 'function' && typeof window.AURA_CAPTURE.getCaptureStatus === 'function') ? 'พบ Native Capture Bridge — รอผู้ใช้อนุญาตและเริ่ม capture' : 'ไม่พบ window.AURA_CAPTURE — APK bridge ยังไม่เชื่อมกับ UI'}</span><span class="micro-label" style="color:var(--text-muted)">การพบ bridge ยังไม่ใช่การยืนยันว่า MediaProjection ได้รับอนุญาตหรือกำลังรับ PCM; ตรวจสถานะจริงหลังผู้ใช้กดเปิด</span></div>
+                            <div class="aura-subsurface p-3 flex flex-col gap-1"><span class="tnum micro-label font-semibold">NATIVE PLAYBACK STATUS</span><span class="text-xs">${(window.HanacNative && window.HanacNative.available && typeof window.HanacNative.playByName === 'function') ? 'พบ Native Oboe Playback Bridge สำหรับไฟล์ในคลัง' : 'ไม่พบ HanacNative — ตรวจสอบการลงทะเบียน HanacBridge ใน Android WebView'}</span><span class="micro-label" style="color:var(--text-muted)">การพบ bridge ยืนยันเพียงการเชื่อมต่อคำสั่ง ไม่ใช่ผลการเล่นเสียงจริง ต้องทดสอบบนอุปกรณ์</span></div>
                         </div>
                     </details>
 
