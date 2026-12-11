@@ -36,6 +36,25 @@ const mockBridge = () => {
     fileUrl: URL.createObjectURL(new Blob(['x' + i])), fileName: 't' + i + '.flac', fileSize: 100 + i, mimeType: 'audio/flac' }); });
   const idx0 = await ev(() => state.songs.length - 3);
 
+  // 0) UI navigation and the full-screen bottom-sheet veil must never trap taps.
+  await ev(() => switchTab('home')); await p.waitForTimeout(80);
+  ok(await ev(() => state.currentTab === 'home' && !!document.querySelector('#app-viewport button')), 'Home tab renders through the real navigation handler');
+  await ev(() => document.getElementById('nav-explore').click()); await p.waitForTimeout(80);
+  ok(await ev(() => ['library', 'radio', 'capture'].includes(state.currentTab)), 'Explore returns to the last valid Explore sub-tab');
+  await ev(() => document.getElementById('nav-dsp').click()); await p.waitForTimeout(80);
+  ok(await ev(() => state.currentTab === 'dsp'), 'Sound Lab tab remains clickable');
+  await ev(() => document.getElementById('nav-settings').click()); await p.waitForTimeout(80);
+  ok(await ev(() => state.currentTab === 'settings'), 'Settings tab remains clickable');
+  await ev(() => openBottomSheet()); await p.waitForTimeout(60);
+  await ev(() => closeBottomSheet()); await p.waitForTimeout(60);
+  await ev(() => {
+    const back = document.getElementById('hx-bottom-sheet-backdrop');
+    if (back && back.getAnimations) back.getAnimations().forEach(a => a.cancel());
+  });
+  await p.waitForTimeout(40);
+  ok(await ev(() => document.getElementById('hx-bottom-sheet-backdrop').classList.contains('hidden')),
+    'cancelled bottom-sheet exit animation hides the backdrop instead of blocking all taps');
+
   // 1) switch OFF: the page must behave exactly as before (no native call)
   await ev(i => playTrackByIndex(i), idx0); await p.waitForTimeout(200);
   ok((await calls('playPicked')).length === 0, 'native disabled -> web path, bridge untouched');
