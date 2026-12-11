@@ -148,8 +148,19 @@
   if (sheet) {
     var sBack = function () { return $('hx-bottom-sheet-backdrop'); };
     var rawClose = window.closeBottomSheet;
-    window.closeBottomSheet = function () {   /* original hid the sheet after 220 ms; give the slide time to finish */
-      rawClose.apply(this, arguments);
+    window.closeBottomSheet = function () {   /* preserve navigation even if the core close hook failed to register */
+      if (typeof rawClose === 'function') {
+        rawClose.apply(this, arguments);
+      } else {
+        // Defensive fallback: never let a missing core hook throw and abort switchTab().
+        sheet.classList.add('hidden');
+        sheet.style.transform = '';
+        sheet.style.transition = '';
+        var back = sBack();
+        if (back) { back.classList.add('hidden'); back.style.opacity = ''; }
+        var dr = $('now-playing-drawer');
+        if (!dr || dr.classList.contains('hidden')) document.body.classList.remove('hx-overlay-open');
+      }
       clearTimeout(window.__hxSheetT);
       window.__hxSheetT = setTimeout(function () { sheet.classList.add('hidden'); sheet.style.transition = ''; var b = sBack(); if (b) b.style.opacity = ''; }, 380);
     };
