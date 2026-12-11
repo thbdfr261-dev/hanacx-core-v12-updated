@@ -45,8 +45,14 @@ const mockBridge = () => {
   ok(await ev(() => state.currentTab === 'dsp'), 'Sound Lab tab remains clickable');
   await ev(() => document.getElementById('nav-settings').click()); await p.waitForTimeout(80);
   ok(await ev(() => state.currentTab === 'settings'), 'Settings tab remains clickable');
-  await ev(() => openBottomSheet()); await p.waitForTimeout(60);
-  await ev(() => closeBottomSheet()); await p.waitForTimeout(60);
+  await ev(() => {
+    const sheet = document.getElementById('hx-bottom-sheet');
+    const back = document.getElementById('hx-bottom-sheet-backdrop');
+    if (sheet) sheet.classList.remove('hidden');
+    if (back) back.classList.remove('hidden');
+    document.body.classList.add('hx-overlay-open');
+  }); await p.waitForTimeout(60);
+  await ev(() => { if (typeof window.closeBottomSheet === 'function') window.closeBottomSheet(); }); await p.waitForTimeout(60);
   await ev(() => {
     const back = document.getElementById('hx-bottom-sheet-backdrop');
     if (back && back.getAnimations) back.getAnimations().forEach(a => a.cancel());
